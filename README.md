@@ -32,7 +32,7 @@ Chessalytic is a free chess analysis and training platform. Review your games, u
 ### Workspace
 - A home hub with a daily puzzle, featured opening, quick-play controls and recent activity.
 - A position editor, chess fundamentals, saved-review library and local progress dashboard.
-- Customizable board colors, accent colors, original wood-contact and chime sound effects with a preview picker and volume controls, optional piece animations and light/dark/system themes. Add Chessalytic to a supported browser’s home screen using its app manifest; a network connection is still required for online services and initial assets. Phones use a dismissible tools sheet; larger screens keep controls beside the board.
+- Customizable board colors, accent colors, wood-contact sound effects edited from a real recording with a preview picker and volume controls, optional piece animations and light/dark/system themes. Add Chessalytic to a supported browser’s home screen using its app manifest; a network connection is still required for online services and initial assets. Phones use a dismissible tools sheet; larger screens keep controls beside the board.
 
 ## Privacy
 
@@ -45,3 +45,7 @@ Move classifications, accuracy estimates, puzzle difficulty and computer ratings
 ## Credits
 
 Chessalytic uses [Stockfish.js](https://github.com/nmrugg/stockfish.js) (GPL-3.0), [chess.js](https://github.com/jhlywa/chess.js) and the [Lichess chess-openings](https://github.com/lichess-org/chess-openings) dataset (CC0). The existing engine and chess-rules bundles are retained under their upstream licenses. Stockfish 19 is the unmodified [Stockfish.js v19.0.2 Lite Single release](https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2); its [corresponding source](https://github.com/nmrugg/stockfish.js/tree/v19.0.2) and [GPL-3.0 license](Stockfish-LICENSE.txt) are available. Stockfish 18 remains the default analysis engine and is used by computer opponents.
+
+### Sound credits
+
+The Chessalytic sound pack is a custom mix of shortened, filtered and layered impacts from [Knocking on wood or door](https://commons.wikimedia.org/wiki/File:Knocking_on_wood_or_door.ogg) by Stephan, released into the public domain.

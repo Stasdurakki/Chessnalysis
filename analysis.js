@@ -99,9 +99,29 @@
   function animateBoardPieces(previous,fen,moves){
     if(!prefs.motion||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
     const start=moves.findIndex(m=>m?.before===previous[0]);let sequence=start>=0?moves.slice(start).filter(Boolean):[];
-    if(!sequence.length&&previous[1]?.before===fen){const m=previous[1];sequence=[{...m,from:m.to,to:m.from}];}
-    if(!sequence.length)return;const g=new Chess(fen);
-    sequence.forEach((m,i)=>{const piece=g.get(m.to);if(!piece||piece.color!==m.color)return;const dest=els.board.querySelector('[data-square="'+m.to+'"]'),el=dest?.querySelector('.pc');if(!el?.animate)return;const sign=flipped?-1:1,dx=(FILES.indexOf(m.from[0])-FILES.indexOf(m.to[0]))*100*sign,dy=(Number(m.to[1])-Number(m.from[1]))*100*sign;dest.classList.add('piece-in-flight');try{const a=el.animate([{transform:'translate('+dx+'%,'+dy+'%)'},{transform:'translate(0,0)'}],{duration:210,delay:i*110,easing:'cubic-bezier(.2,.75,.25,1)',fill:'both'});a.onfinish=()=>dest.classList.remove('piece-in-flight');a.oncancel=()=>dest.classList.remove('piece-in-flight');}catch(e){dest.classList.remove('piece-in-flight');}});
+    if(!sequence.length&&previous[1]?.before===fen){const m=previous[1];sequence=[{...m,from:m.to,to:m.from,reverse:true}];}
+    if(!sequence.length||sequence.length>2)return;
+    const g=new Chess(fen),sign=flipped?-1:1;
+    function slide(from,to,color,delay=0){
+      const piece=g.get(to);if(!piece||piece.color!==color)return;
+      const dest=els.board.querySelector('[data-square="'+to+'"]'),el=dest?.querySelector('.pc');if(!el?.animate)return;
+      const dx=(FILES.indexOf(from[0])-FILES.indexOf(to[0]))*100*sign,dy=(Number(to[1])-Number(from[1]))*100*sign;
+      dest.classList.add('piece-in-flight');
+      try{const anim=el.animate([{transform:'translate('+dx+'%,'+dy+'%)'},{transform:'translate(0,0)'}],{duration:190,delay,easing:'cubic-bezier(.22,.72,.25,1)',fill:'backwards'});
+        anim.onfinish=anim.oncancel=()=>dest.classList.remove('piece-in-flight');
+      }catch(e){dest.classList.remove('piece-in-flight');}
+    }
+    sequence.forEach((m,i)=>{
+      slide(m.from,m.to,m.color,i*90);
+      if(/^O-O/.test(m.san||'')){
+        const rank=m.from[1],long=m.san.startsWith('O-O-O'),rookFrom=(long?'a':'h')+rank,rookTo=(long?'d':'f')+rank;
+        slide(m.reverse?rookTo:rookFrom,m.reverse?rookFrom:rookTo,m.color,i*90+28);
+      }
+      if(!m.reverse&&m.captured){
+        const dest=els.board.querySelector('[data-square="'+m.to+'"]');
+        if(dest){const effect=document.createElement('span');effect.className='capture-ring';effect.setAttribute('aria-hidden','true');dest.append(effect);effect.addEventListener('animationend',()=>effect.remove(),{once:true});setTimeout(()=>effect.remove(),500);}
+      }
+    });
   }
 
   function setBar(whiteWinPct) { lastBar = whiteWinPct; els.evalfill.style.height = clamp(whiteWinPct, 2, 98) + '%'; }
@@ -488,7 +508,7 @@
     var wScore = stm === 'w' ? E.score : neg(E.score);
     if (ply > 0) {
       var m = S.moves[ply - 1], r = S.res[ply - 1], A = S.E[ply - 1];
-      last = { from: m.from, to: m.to }; rating = r.key;
+      last = m; rating = r.key;
       var full = m.before.split(' ')[5];
       top = '<div class="st-top"><span>' + full + (m.color === 'w' ? '. ' : '\u2026 ') + esc(m.san) + '</span>' + badge(r.key) + '<span class="lbl">' + RBY[r.key].label + '</span></div>';
       var evTxt = E.terminal === 'mate' ? 'Checkmate' : E.terminal === 'draw' ? 'Draw' : fmtScore(wScore);
@@ -1168,6 +1188,11 @@
   function hubOpeningIndex(){return dayIndex('opening:'+dateKey())%openingLines.length;}
   function renderHomeHub(){
     const today=new Date(),done=progress.daily===dateKey(),daily=randomPuzzle('daily');
+    if(!$('hub-analysis-board').children.length){
+      const demo=new Chess();let last=null;
+      for(const move of ['e4','e5','Nf3','Nc6','Bb5'])last=demo.move(move);
+      hubDiagram('hub-analysis-board',demo,false,last);
+    }
     text('hub-date',today.toLocaleDateString(undefined,{month:'short',day:'numeric',weekday:'short'}));
     if(daily){
       const g=new Chess(daily.fen);hubDiagram('hub-puzzle-board',g,g.turn()==='b');

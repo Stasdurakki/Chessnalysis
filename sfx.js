@@ -1,9 +1,9 @@
-/* Original Chessalytic sample library. All clips are rendered wood/contact
-   resonances and plucked chimes; no third-party audio or external requests. */
+/* Chessalytic wood-contact mix, edited from Stephan’s public-domain
+   “Knocking on wood or door” recording. No third-party runtime requests. */
 (()=>{
- const clips={"move":[0.0,0.14],"capture":[0.17,0.22],"check":[0.42,0.31],"castle":[0.76,0.27],"promotion":[1.06,0.59],"correct":[1.68,0.4],"wrong":[2.11,0.31],"start":[2.45,0.48],"win":[2.96,0.93],"loss":[3.92,0.65],"draw":[4.6,0.58],"low":[5.21,0.37],"offer":[5.61,0.43]};
- let ctx=null,buffer=null,bytes=null,loading=null,last=null,active=new Set();
- const download=()=>bytes?Promise.resolve(bytes):loading||(loading=fetch('chessalytic-sfx.wav?v=3.2').then(r=>{if(!r.ok)throw Error('Sound unavailable');return r.arrayBuffer();}).then(b=>bytes=b).catch(()=>null).finally(()=>{loading=null;}));
+ const clips={"move":[[0.0,0.115],[0.135,0.115],[0.27,0.115],[0.405,0.115]],"capture":[[0.54,0.235],[0.795,0.235],[1.05,0.235]],"check":[[1.305,0.255],[1.58,0.255]],"castle":[[1.855,0.235],[2.11,0.235]],"promotion":[[2.365,0.32]],"correct":[[2.705,0.235],[2.96,0.235]],"wrong":[[3.215,0.25]],"start":[[3.485,0.33]],"win":[[3.835,0.48]],"loss":[[4.335,0.36]],"draw":[[4.715,0.33]],"low":[[5.065,0.28]],"offer":[[5.365,0.29]]};
+ let ctx=null,buffer=null,bytes=null,loading=null,last=null,active=new Set(),previousClip=new Map(),generation=0;
+ const download=()=>bytes?Promise.resolve(bytes):loading||(loading=fetch('chessalytic-wood.wav?v=3.3').then(r=>{if(!r.ok)throw Error('Sound unavailable');return r.arrayBuffer();}).then(b=>bytes=b).catch(()=>null).finally(()=>{loading=null;}));
  let decoding=null;
  function prepare(){
   try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return Promise.resolve(null);
@@ -18,15 +18,16 @@
  document.addEventListener('pointerdown',unlock,{once:true,passive:true});document.addEventListener('keydown',unlock,{once:true,passive:true});
  window.ChessalyticSfx={
   async play(kind,volume){
-   if(!unlocked){unlocked=true;}const clip=clips[kind]||clips.move,stamp=performance.now(),b=await prepare();
-   if(!b||!ctx||ctx.state!=='running'||document.hidden||performance.now()-stamp>900)return;
+   if(!unlocked){unlocked=true;}const bank=clips[kind]||clips.move,stamp=performance.now(),token=generation,b=await prepare();
+   if(token!==generation||!b||!ctx||ctx.state!=='running'||document.hidden||performance.now()-stamp>900)return;
    // Avoid overlapping repeated poll/clock events; different game events can finish naturally.
    if(last&&last.kind===kind&&stamp-last.stamp<55)return;last={kind,stamp};
+   const previous=previousClip.get(kind);let choice=Math.floor(Math.random()*bank.length);if(bank.length>1&&choice===previous)choice=(choice+1+Math.floor(Math.random()*(bank.length-1)))%bank.length;previousClip.set(kind,choice);const clip=bank[choice];
    const source=ctx.createBufferSource(),gain=ctx.createGain();source.buffer=b;gain.gain.value=Math.max(0,Math.min(1,volume/100))*.85;source.connect(gain);gain.connect(ctx.destination);active.add(source);
    source.onended=()=>{active.delete(source);source.disconnect();gain.disconnect();};
    try{source.start(0,clip[0],clip[1]);}catch(e){active.delete(source);}
   },
-  stop(){for(const x of active)try{x.stop();}catch(e){}active.clear();},
+  stop(){generation++;for(const x of active)try{x.stop();}catch(e){}active.clear();},
   clips:Object.keys(clips)
  };
 })();

@@ -437,3 +437,92 @@ body.has-suspension .mobile-tools{top:var(--suspension-height,0px)}
 @media(max-width:400px){.clock-strip .clock-captures{max-width:38%}.clock-captures .captured-piece{width:14px;height:14px;margin-left:-4px}.copy-line{padding:6px 8px}.training-mini>div{padding:8px}}
 @media(prefers-reduced-motion:reduce){.sq.king-checked::after,#result-dialog .match-dialog-rating{animation:none}.goal-track i{transition:none}}
 :root[data-motion=off] .sq.king-checked::after,:root[data-motion=off] #result-dialog .match-dialog-rating{animation:none}
+
+/* 3.3: a more cohesive, responsive home workspace and restrained motion. */
+.hub{gap:20px}
+.hub-heading{padding:3px 0 2px}
+.hub-heading h1{font-size:clamp(29px,3vw,40px);letter-spacing:-1.45px}
+.hub-heading p{margin-top:4px}
+.hub-lead{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+.hub-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:18px;min-height:290px;padding:25px;background:radial-gradient(ellipse at 94% 25%,color-mix(in srgb,var(--accent) 22%,#152032),transparent 58%),linear-gradient(130deg,#202a3c,#141d2b 80%);border-color:color-mix(in srgb,var(--accent) 35%,#344051);box-shadow:0 12px 30px #0002}
+.hub-hero-copy{max-width:none;min-width:0}
+.hub-kicker{display:flex;align-items:center;gap:8px;font-size:10.5px;letter-spacing:1.1px}
+.hub-kicker svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#home-panel .hub-hero h2{font-size:clamp(31px,3.4vw,49px);letter-spacing:-1.65px;line-height:1.07;margin:10px 0}
+.hub-hero p{font-size:13px;line-height:1.6;margin-bottom:17px;max-width:290px}
+.hub-actions{gap:5px 13px}
+.hub-actions .home-primary{min-height:44px;padding:12px 15px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;white-space:nowrap}
+.hub-hero-art{width:100%;height:auto;position:relative;inset:auto;overflow:visible;opacity:1;mask-image:none;display:grid;place-items:center;min-width:0}
+.hub-art-ring{inset:-15% -15% auto auto;width:130%;opacity:.85}
+.hub-preview{position:relative;width:100%;max-width:230px;background:#141b26;border:1px solid #a6a9b34a;border-radius:13px;padding:7px;box-shadow:0 16px 28px #0005,0 2px 7px #0004;transform:rotate(-3deg)}
+.hub-preview .hub-diagram{max-width:none;border:0;border-radius:7px;box-shadow:none}
+.hub-preview-caption{display:flex;justify-content:space-between;align-items:center;gap:5px;padding:8px 3px 2px;font-size:11px;color:#c9cedb;white-space:nowrap}
+.hub-preview-caption strong{color:var(--accent);font-variant-numeric:tabular-nums}
+.hub-card{border-radius:17px;padding:20px;gap:14px;box-shadow:0 4px 14px #0001}
+.hub-play{justify-content:center}
+.hub-play .hub-section-head{margin-bottom:1px}
+.hub-play .hub-description{margin:2px 0 -3px;font-size:12px;font-weight:600}
+.hub-online-cta{padding:13px 12px;border:1px solid color-mix(in srgb,var(--accent) 53%,var(--line));border-radius:12px;background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 15%,var(--field)),color-mix(in srgb,var(--accent) 5%,var(--field)))}
+.hub-online-cta strong{font-size:15px}
+.hub-online-icon{width:42px;height:42px;border-radius:10px}
+.hub-online-icon svg,.hub-tool-icon svg{width:100%;height:100%;stroke:currentColor;stroke-width:1.6;fill:color-mix(in srgb,var(--accent) 55%,transparent);stroke-linejoin:round}
+.hub-online-cta>b{font-size:20px}
+.hub-time{padding:13px 4px;gap:6px;border-radius:10px}
+.hub-time svg{width:19px;height:19px}
+.hub-middle{gap:16px}
+.hub-middle .hub-card{background:linear-gradient(140deg,color-mix(in srgb,var(--panel) 96%,var(--accent)),var(--panel) 65%)}
+.hub-middle .hub-feature-content{grid-template-columns:minmax(0,.62fr) minmax(0,1fr);gap:18px}
+.hub-middle .hub-diagram{max-width:174px;justify-self:start;border-width:2px}
+.hub-middle .hub-feature-copy button{width:auto;min-width:140px;max-width:100%;padding:10px 14px;min-height:42px}
+.hub-tool-grid{gap:10px}
+.hub-tool{border-radius:13px;padding:14px 12px;gap:11px;min-height:70px}
+.hub-tool-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:color-mix(in srgb,var(--accent) 10%,var(--field));border:1px solid color-mix(in srgb,var(--accent) 19%,var(--line));font-size:21px;padding:4px}
+.hub-tool strong{font-size:13px}
+.hub-tool small{font-size:11px;line-height:1.3}
+.hub-stat-grid>div{border:0;background:color-mix(in srgb,var(--field) 95%,var(--accent));padding:13px 10px}
+.hub-recent-empty{padding:15px 12px}
+.hub-week{gap:6px}
+.hub-day-track{height:49px;max-width:34px;border:0}
+.hub-day.today .hub-day-track{outline:1px solid color-mix(in srgb,var(--accent) 50%,var(--line))}
+.hub-card button,.hub-tool,.hub-actions button{transition:transform .16s cubic-bezier(.2,.8,.2,1),background .18s,border-color .18s,box-shadow .18s}
+@media(hover:hover) and (pointer:fine){
+  .hub-tool:hover,.hub-time:hover,.hub-online-cta:hover,.hub-resume:hover{transform:translateY(-2px);box-shadow:0 5px 12px #0002;border-color:var(--accent)}
+  .hub-actions .home-primary:hover{transform:translateY(-2px);box-shadow:0 5px 12px #0004}
+}
+.hub button:active{transform:scale(.975)}
+.site-tab{position:relative}
+.site-tab.active svg{transition:color .2s,transform .2s}
+.site-tab.active svg{transform:translateY(-1px)}
+/* Only animate on actual navigation, never on polling or statistics refresh. */
+#home-panel.page-enter{animation:none}
+#home-panel.page-enter .hub-heading{animation:hub-fade-up .25s both}
+#home-panel.page-enter .hub-lead>*{animation:hub-fade-up .38s cubic-bezier(.2,.75,.25,1) both}
+#home-panel.page-enter .hub-lead>*:nth-child(2){animation-delay:45ms}
+#home-panel.page-enter .hub-middle>*{animation:hub-fade-up .38s 80ms cubic-bezier(.2,.75,.25,1) both}
+#home-panel.page-enter .hub-middle>*:nth-child(2){animation-delay:125ms}
+#home-panel.page-enter .hub-more{animation:hub-fade-up .38s 150ms cubic-bezier(.2,.75,.25,1) both}
+#home-panel.page-enter .hub-bottom>*{animation:hub-fade-up .38s 180ms cubic-bezier(.2,.75,.25,1) both}
+#home-panel.page-enter .hub-preview{animation:hub-board-reveal .55s .12s both cubic-bezier(.2,.75,.25,1)}
+#home-panel.page-enter .hub-day-track i{animation:hub-bars .45s .22s both cubic-bezier(.18,.85,.3,1);transform-origin:bottom}
+@keyframes hub-fade-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes hub-board-reveal{from{opacity:0;transform:translateY(8px) rotate(1deg) scale(.96)}to{opacity:1;transform:rotate(-3deg) scale(1)}}
+@keyframes hub-bars{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.sq .capture-ring{position:absolute;inset:5%;border:2px solid #ffffffb0;border-radius:12%;box-shadow:0 0 12px #ffffff55;pointer-events:none;z-index:15;animation:capture-ring .3s 100ms both ease-out}
+@keyframes capture-ring{0%{opacity:0;transform:scale(.68)}35%{opacity:.8}100%{opacity:0;transform:scale(1.07)}}
+.match-dialog[open]{animation:dialog-rise .28s cubic-bezier(.18,.8,.25,1) both}
+.match-dialog[open]::backdrop{animation:dialog-backdrop .2s ease-out both}
+.match-dialog[open] .match-dialog-symbol{animation:dialog-icon .32s .06s both cubic-bezier(.2,.8,.3,1)}
+@keyframes dialog-rise{from{opacity:0;transform:translateY(14px) scale(.975)}to{opacity:1;transform:none}}
+@keyframes dialog-backdrop{from{opacity:0}to{opacity:1}}
+@keyframes dialog-icon{from{opacity:0;transform:scale(.83)}to{opacity:1;transform:none}}
+@media(max-width:1180px){.hub-hero{padding:20px;gap:13px;min-height:270px}.hub-card{padding:16px}.hub-lead{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}#home-panel .hub-hero h2{font-size:clamp(27px,3.25vw,41px)}.hub-hero p{font-size:12px}.hub-tool-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.hub-tool{padding:10px 8px;gap:7px}.hub-tool-icon{width:29px;height:29px}.hub-tool small{font-size:10px}}
+@media(max-width:850px){.hub-lead{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.hub-hero{grid-template-columns:minmax(0,1fr);min-height:0}.hub-hero-art{display:none}.hub-tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.hub-middle .hub-feature-content{gap:11px}.hub-middle .hub-feature-copy button{min-width:0;width:100%}}
+@media(max-width:680px){.hub{gap:14px}.hub-heading{padding:0 2px 2px;align-items:flex-end}.hub-heading h1{font-size:29px}.hub-heading p{font-size:12px;margin:3px 0 0}.hub-date{align-self:flex-end;margin:0;font-size:11px}.hub-lead,.hub-middle,.hub-bottom{grid-template-columns:minmax(0,1fr);gap:12px}.hub-hero{grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);padding:16px;gap:12px;min-height:0;border-radius:15px}.hub-hero-art{display:grid;opacity:1;mask-image:none}.hub-preview{padding:4px;border-radius:9px;max-width:150px}.hub-preview-caption{font-size:9px;padding:6px 2px 1px;white-space:normal}.hub-preview-caption strong{white-space:nowrap}#home-panel .hub-hero h2{font-size:clamp(27px,6.2vw,34px);letter-spacing:-1px}.hub-hero p{font-size:11px;margin-bottom:10px;line-height:1.5}.hub-kicker{font-size:9px;gap:5px;letter-spacing:.65px}.hub-kicker svg{width:16px;height:16px}.hub-actions{gap:2px}.hub-actions .home-primary{font-size:12px;min-height:37px;padding:9px 10px;gap:6px}.hub-example{font-size:11px;padding:7px 2px}.hub-card{padding:14px;gap:12px;border-radius:14px}.hub-online-cta{padding:10px}.hub-time{padding:11px 4px;min-height:68px}.hub-middle .hub-feature-content{grid-template-columns:minmax(0,.65fr) minmax(0,1fr);gap:14px}.hub-middle .hub-diagram{max-width:138px}.hub-tool{min-height:65px;padding:10px 8px}.hub-tool strong{font-size:12px}.hub-tool-icon{width:30px;height:30px}.hub-stat-grid>div{padding:10px 8px}.hub-more>.hub-section-head{margin:0 0 9px}}
+@media(max-width:365px){.hub-hero{padding:13px;gap:9px}.hub-actions .home-primary{font-size:11px;padding:8px}.hub-preview-caption{font-size:8px}.hub-tool small{display:none}.hub-tool{min-height:56px}.hub-hero p{font-size:11px}}
+@media(prefers-reduced-motion:reduce){
+ #home-panel.page-enter *, .sq .capture-ring,.match-dialog[open],.match-dialog[open]::backdrop,.match-dialog[open] .match-dialog-symbol{animation:none!important}
+ .hub button,.site-tab svg{transition:none!important}
+}
+:root[data-motion=off] #home-panel.page-enter *,:root[data-motion=off] .sq .capture-ring,:root[data-motion=off] .match-dialog[open],:root[data-motion=off] .match-dialog[open]::backdrop,:root[data-motion=off] .match-dialog[open] .match-dialog-symbol{animation:none!important}
+:root[data-motion=off] .hub button,:root[data-motion=off] .site-tab svg{transition:none!important}
+@media(min-width:901px) and (max-width:1050px){.hub-lead{grid-template-columns:minmax(0,1fr)}.hub-hero{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);min-height:245px}.hub-hero-art{display:grid}.hub-preview{max-width:195px}}
