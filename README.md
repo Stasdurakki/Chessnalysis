@@ -7,18 +7,18 @@ Chessalytic is a free chess analysis and training platform. Review your games, u
 ### Game analysis
 - Import PGN games or FEN positions.
 - Choose between Stockfish 18 and Stockfish 19 single-threaded WebAssembly engines in analysis or settings. Explore engine lines, move classifications, accuracy estimates, evaluation graphs and critical moments.
-- Review opening, middlegame and endgame performance.
+- Review opening, middlegame and endgame performance, see analysis duration, and copy individual engine lines. Optionally resume your last review after refreshing (stored only in your browser).
 - Export annotated PGN files and printable reports.
 
 ### Play
 - Play against computer opponents of different approximate strengths, or against another player on the same device.
 - Choose Bullet, Blitz, Rapid, Classical or untimed games.
-- Resume unfinished games and review completed games in your library.
+- Resume unfinished games and review completed games in your library. Drag or tap pieces, inspect captured material and checks, receive low-clock warnings and result popups, and replay a local or computer game with the same settings. Optional touch move confirmation and online premoves are available; queued moves are played only if legal on the next turn.
 - Switch between computer/local play and ranked online matchmaking from a single Play menu. Server-validated chess moves, synchronized clocks, draw offers, resignation and reconnecting are supported. Online games use a server connection and continue while a player is away.
 
 ### Accounts and ratings
 - Optional pseudonymous accounts with username/password sign-in and a private generated recovery key, without email addresses. Existing key-only accounts can add a password while retaining their ratings.
-- Separate Bullet, Blitz, Rapid and Classical Elo ratings beginning at 1000, with server-tracked game counts and results. Ratings update in ranked matchmaking; local, computer and opt-in Fun continuations are unrated. Ranked matchmaking pairs signed-in players by time control and rating.
+- Separate Bullet, Blitz, Rapid and Classical Elo ratings beginning at 1000, with server-tracked game counts and results. Ratings update in ranked matchmaking; local, computer and opt-in Fun continuations are unrated. Ranked matchmaking pairs signed-in players by time control and rating. Profiles display rated win/draw/loss totals and achievements, plus device-local rating snapshots from future games.
 
 - Permanent public player numbers are assigned in registration order. Reserved owner identity #777 is bound to the designated account. Public numbers are identifiers, not login credentials.
 - Authenticated online players display their username and account identity in online games; the owner can choose a chess-piece flair, name color and effect. The password-locked owner dashboard provides platform statistics, a searchable player directory, rating and match details, reversible ranked suspensions with private persistent account notices, maintenance controls, public announcements, and an action audit log without exposing authentication secrets. The owner may save a clearly labeled server-stored Owner Elo, independent of competitive rating and rank calculations. During a ranked match the owner can concede the official game and offer an optional unrated continuation of the same position. The opponent receives a popup with the recorded rating change and keeps their rated win regardless of their choice. Draw offers also appear as popups. After consent, shared position presets, FEN, move takebacks, and clock modifications are available; the continuation cannot change either competitive rating.
@@ -27,12 +27,12 @@ Chessalytic is a free chess analysis and training platform. Review your games, u
 - Solve legally verified mate puzzles, with mirrored and color-swapped variations.
 - Practice daily challenges, difficulty-based tactics and critical positions from your own reviewed games.
 - Learn openings and gambits through guided move explanations, shuffled position quizzes and full-line memory tests. Choose a direct test or a step-by-step introduction, with optional hints.
-- Track your progress and puzzle streaks.
+- Track your progress, puzzle streaks, approximate local practice Elo, a daily five-puzzle goal, opening mastery, and previously missed puzzles.
 
 ### Workspace
 - A home hub with a daily puzzle, featured opening, quick-play controls and recent activity.
 - A position editor, chess fundamentals, saved-review library and local progress dashboard.
-- Customizable board colors, accent colors, sound, optional piece animations and light/dark themes. Phones use a dismissible tools sheet; larger screens keep controls beside the board.
+- Customizable board colors, accent colors, original wood-contact and chime sound effects with a preview picker and volume controls, optional piece animations and light/dark/system themes. Add Chessalytic to a supported browser’s home screen using its app manifest; a network connection is still required for online services and initial assets. Phones use a dismissible tools sheet; larger screens keep controls beside the board.
 
 ## Privacy
 
