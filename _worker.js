@@ -1,3 +1,4 @@
+import {publicSiteStatus} from './_owner.js';
 import {ROOM_ID_TABLE,roomIdentities} from './_identity.js';
 import {matchAction,settleAccountRanked} from './_matchmaking.js';
 import {accountAction,accountSchema,signedInAccount} from './_accounts.js';
@@ -194,6 +195,7 @@ export default {
     if(b.action==='account_me'){await schema(env.CHESS_DB);await settleAccountRanked(env.CHESS_DB,request,{readRoom,settleClock,view,queryRoom});}
     return await accountAction(env.CHESS_DB,request,b,env.AUTH_PEPPER);
    }
+   if(b.action==='site_status'){await accountSchema(env.CHESS_DB);return json({ok:true,site:await publicSiteStatus(env.CHESS_DB)});}
    await schema(env.CHESS_DB);
    if(b.ranked===true||typeof b.action==='string'&&b.action.startsWith('rank_')){
     if(origin!==url.origin)return error('Same-origin request required.',403);

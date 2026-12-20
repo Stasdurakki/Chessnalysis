@@ -1,4 +1,5 @@
-import {identitySchema,playerIdentity,publicIdentity,PUBLIC_COLUMNS,validFlair} from './_identity.js';
+import {identitySchema,playerIdentity,validFlair} from './_identity.js';
+import {ownerSchema,ownerTools,styleAudit,publicSiteStatus} from './_owner.js';
 import {passwordSchema,passwordEnabled,validProof,validUsername,prepareVerifier,saveVerifier,passwordParams,verifyPassword,authAllowed} from './_passwords.js';
 /* Chessalytic accounts and rating foundation. Server-only module. */
 export const RATING_CATEGORIES=Object.freeze(['bullet','blitz','rapid','classical']);
@@ -32,7 +33,7 @@ const SCHEMAS=[
 let schemaPromise=null;
 export async function accountSchema(db){
  if(!schemaPromise)schemaPromise=db.batch(SCHEMAS.map(s=>db.prepare(s))).catch(e=>{schemaPromise=null;throw e;});
- await schemaPromise;await passwordSchema(db);await identitySchema(db);
+ await schemaPromise;await passwordSchema(db);await identitySchema(db);await ownerSchema(db);
 }
 export async function digest(value){const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));return hex(bytes);}
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -65,7 +66,7 @@ export async function accountAction(db,request,b,pepper){
  const now=Date.now(),passwords=passwordEnabled(pepper);
  if(b.action==='account_me'){
   const account=await signedInAccount(db,request);
-  return json({ok:true,passwordEnabled:passwords,account:account?await accountProfile(db,account):null});
+  return json({ok:true,passwordEnabled:passwords,account:account?await accountProfile(db,account):null,site:await publicSiteStatus(db,now)});
  }
  if(typeof b.action==='string'&&b.action.startsWith('account_owner_')){
   const account=await signedInAccount(db,request);
@@ -90,20 +91,10 @@ export async function accountAction(db,request,b,pepper){
   if(!unlock)return json({ok:false,locked:true,error:'Confirm your password to unlock owner tools.'},403);
   if(b.action==='account_owner_customize'){
    if(!validFlair(b))return error('Choose a valid appearance preset.');
-   await db.prepare("UPDATE ca_player_ids SET color=?,piece=?,effect=? WHERE account_id=? AND player_id=777 AND role='owner'").bind(b.color,b.piece,b.effect,account.id).run();
+   await db.batch([db.prepare("UPDATE ca_player_ids SET color=?,piece=?,effect=? WHERE account_id=? AND player_id=777 AND role='owner'").bind(b.color,b.piece,b.effect,account.id),styleAudit(db,now)]);
    return json({ok:true,account:await accountProfile(db,account)});
   }
-  if(b.action==='account_owner_dashboard'){
-   const search=typeof b.search==='string'?b.search.trim().slice(0,20):'';
-   const cursor=Number.isInteger(b.cursor)&&b.cursor>=0?b.cursor:0;
-   const records=await db.batch([
-    db.prepare("SELECT (SELECT count(*) FROM ca_accounts) AS accounts,(SELECT count(*) FROM ca_passwords) AS passwordAccounts,(SELECT count(*) FROM ca_rating_events WHERE applied=1) AS ratedGames,(SELECT count(*) FROM chessalytic_rooms WHERE status='active' AND expires_at>?) AS activeGames").bind(now),
-    db.prepare("SELECT "+PUBLIC_COLUMNS+",COALESCE((SELECT SUM(games) FROM ca_ratings r WHERE r.account_id=a.id),0) AS games,COALESCE((SELECT rating FROM ca_ratings r WHERE r.account_id=a.id AND category='rapid'),1000) AS rapid FROM ca_player_ids p JOIN ca_accounts a ON a.id=p.account_id WHERE p.player_id>? AND (?='' OR instr(lower(a.username),lower(?))>0 OR CAST(p.player_id AS TEXT)=?) ORDER BY p.player_id LIMIT 26").bind(cursor,search,search,search)
-   ]);
-   const rows=records[1].results,players=rows.slice(0,25).map(r=>({...publicIdentity(r),games:r.games,rapid:r.rapid}));
-   return json({ok:true,unlockUntil:unlock.expires_at,stats:records[0].results[0],players,nextCursor:rows.length>25?players.at(-1).playerId:null});
-  }
-  return error('Unknown owner action.',404);
+  return ownerTools(db,b,account,unlock,now);
  }
  if(b.action==='account_password_params'){
   if(!passwords)return error('Password sign-in is not enabled yet.',503);

@@ -638,6 +638,7 @@
   };
   function switchPage(next){
     if(running&&next!==page){notify('Stop or finish the current analysis first.');return;}
+    if(next==='owner'&&!isOwner())next='home';
     if(!pageInfo[next])next='home';const pageChanged=next!==page;
     if(page==='analysis'&&next!==page){analysisBoard=lastRender?.[0]||START_FEN;editorSource=analysisBoard;}
     if(page==='owner'&&next!=='owner')ownerLeave();
@@ -645,7 +646,7 @@
     document.body.classList.remove('focus-board');$('board-focus').setAttribute('aria-pressed','false');closeMore();
     page=next;document.body.dataset.page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
     all('.site-tab').forEach(b=>{const active=b.dataset.page===next;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-    $('more-toggle').classList.toggle('active',['online','account','owner','dashboard','editor','library','learn','settings'].includes(next));
+    $('more-toggle').classList.toggle('active',['online','account','dashboard','editor','library','learn','settings'].includes(next));
     for(const name of Object.keys(pageInfo)){show(name+'-panel',name===next);$(name+'-panel').classList.toggle('page-enter',name===next&&pageChanged);}
     text('page-title',pageInfo[next][0]);text('page-description',pageInfo[next][1]);text('board-title',pageInfo[next][2]);
     $('workspace').classList.toggle('library-view',['library','dashboard','learn','settings','account','owner'].includes(next));
@@ -656,7 +657,7 @@
     if(next==='editor'){loadEditor(editorSource);text('board-hint','Tap a square to place the selected piece.');}
     if(next==='training'){if(task){setFlipped(task.kind==='opening'?task.side==='b':task.originalSide==='b');drawTask();if(task.kind==='puzzle'&&task.finished&&task.original.level!=='daily')show('board-next',true);}else{show('training-task',false);renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');text('board-hint','Select a practice mode to begin.');}updatePuzzleInfo();if(trainingMode==='opening')updateOpeningInfo();}
     if(next==='play'){if(playState){setFlipped(playState.mode==='bot'&&playState.side==='b');resumeClock();drawPlay();maybeBot();}else{renderBoard(START_FEN,null,null,null);text('sub','Choose an opponent');text('board-hint','Start a new game to play.');}}
-    if(next==='online')onlineEnter();if(next==='account')accountRefresh();if(next==='owner')ownerEnter();if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
+    if(next==='online')onlineEnter();if(next==='account')accountRefresh();if(next==='owner')ownerEnter();ownerFab();if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
     if(location.hash!=='#'+next)history.replaceState(null,'','#'+next);if(pageChanged)window.scrollTo?.(0,0);
   }
   all('.site-tab').filter(b=>b.dataset.page).forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
@@ -1168,51 +1169,137 @@
     if(owner){const badge=document.createElement('span');badge.className='player-flair';badge.textContent=flairPieces[piece];badge.title='Chessalytic owner';badge.setAttribute('role','img');badge.setAttribute('aria-label','Chessalytic owner');row.append(badge);}
     el.replaceChildren(row);if(suffix)el.append(document.createTextNode(suffix));
   }
-  let ownerUnlocked=false,ownerBusy=false,ownerEpoch=0,ownerCursor=0,ownerNextCursor=null,ownerTimer=null;
-  function ownerNotice(message='',kind='info'){text('owner-status',message);$('owner-status').dataset.kind=kind;show('owner-status',!!message);}
-  function ownerView(){
-    const eligible=accountData?.role==='owner'&&accountData.playerId===777;
-    show('owner-unavailable',accountLoaded&&!eligible);show('owner-locked',eligible&&!ownerUnlocked);show('owner-dashboard',eligible&&ownerUnlocked);
-    if(eligible)renderIdentity($('owner-heading'),accountData,'Owner');else $('owner-heading').replaceChildren();
-    for(const id of ['owner-unlock-button','owner-save-style','owner-refresh','owner-next','owner-lock'])$(id).disabled=ownerBusy;
+  let ownerUnlocked=false,ownerBusy=false,ownerEpoch=0,ownerCursor=0,ownerNextCursor=null,ownerTimer=null,ownerTab='overview',ownerSelected=null,ownerSite=null,siteState=null;
+  const isOwner=()=>accountLoaded&&accountData?.role==='owner'&&accountData.playerId===777;
+  function ownerFab(){
+    const old=$('owner-fab');
+    if(!isOwner()){old?.remove();return;}
+    if(!old){const b=document.createElement('button');b.type='button';b.className='owner-fab';b.id='owner-fab';b.textContent='♞';b.setAttribute('aria-label','Open owner panel');b.title='Owner panel';b.onclick=()=>switchPage(page==='owner'?'home':'owner');document.body.append(b);}
+    const b=$('owner-fab');b.setAttribute('aria-label',page==='owner'?'Close owner panel':'Open owner panel');b.setAttribute('aria-pressed',String(page==='owner'));
   }
-  function ownerLeave(){clearTimeout(ownerTimer);ownerTimer=null;ownerEpoch++;ownerBusy=false;ownerUnlocked=false;ownerCursor=0;ownerNextCursor=null;$('owner-password').value='';$('owner-players').replaceChildren();$('owner-search').value='';for(const id of ['accounts','rated','active','password'])text('owner-stat-'+id,'—');ownerNotice('');ownerView();}
-  function ownerPreview(){if(accountData?.role!=='owner')return;renderIdentity($('owner-preview'),{...accountData,flair:{color:$('owner-color').value,piece:$('owner-piece').value,effect:$('owner-effect').value}},'Owner');}
+  function siteRender(status){
+    if(!status)return;siteState=status;
+    const n=status.announcement,message=n?.message||(!status.rankedOpen?'Ranked matchmaking is temporarily paused. Private games remain available.':'');
+    show('site-announcement',!!message);text('site-announcement-message',message);$('site-announcement').dataset.tone=n?.tone||'warning';
+    if(page==='online')rankRender();
+  }
+  async function siteRefresh(){if(document.hidden)return;const r=await onlineAPI({action:'site_status'});if(r.ok)siteRender(r.site);}
+  function ownerNotice(message='',kind='info'){text('owner-status',message);$('owner-status').dataset.kind=kind;show('owner-status',!!message);}
+  function ownerSwitchTab(tab){
+    if(!['overview','players','site','activity','appearance'].includes(tab))return;
+    ownerTab=tab;
+    for(const b of all('[data-owner-tab]')){const on=b.dataset.ownerTab===tab;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));}
+    for(const el of all('[data-owner-view]'))el.hidden=el.dataset.ownerView!==tab||(el.id==='owner-player-detail'&&!ownerSelected);
+  }
+  function ownerView(){
+    const eligible=isOwner();
+    show('owner-locked',eligible&&!ownerUnlocked);show('owner-dashboard',eligible&&ownerUnlocked);
+    if(eligible)renderIdentity($('owner-heading'),accountData,'Owner');else $('owner-heading').replaceChildren();
+    for(const id of ['owner-unlock-button','owner-save-style','owner-refresh','owner-next','owner-first','owner-overview-refresh','owner-activity-refresh','owner-lock','owner-suspend','owner-restore','owner-toggle-ranked','owner-publish','owner-clear-message'])$(id).disabled=ownerBusy;
+    if(ownerUnlocked)ownerSwitchTab(ownerTab);
+  }
+  function ownerLeave(){
+    clearTimeout(ownerTimer);ownerTimer=null;ownerEpoch++;ownerBusy=false;ownerUnlocked=false;ownerCursor=0;ownerNextCursor=null;ownerSelected=null;ownerSite=null;ownerTab='overview';
+    $('owner-password').value='';$('owner-search').value='';$('owner-filter').value='all';$('owner-message').value='';
+    for(const id of ['owner-players','owner-latest','owner-audit-list','owner-game-list','owner-selected-ratings','owner-selected-games','owner-selected-name','owner-selected-id','owner-selected-status','owner-live-message'])$(id).replaceChildren();
+    for(const id of ['accounts','rated','active','password','new','recent','queued','suspended'])text('owner-stat-'+id,'—');
+    show('owner-player-detail',false);ownerNotice('');ownerView();
+  }
+  function ownerPreview(){if(!isOwner())return;renderIdentity($('owner-preview'),{...accountData,flair:{color:$('owner-color').value,piece:$('owner-piece').value,effect:$('owner-effect').value}},'Owner');}
   function ownerStyleSync(){const f=accountData?.flair||{};$('owner-color').value=flairColors.includes(f.color)?f.color:'lavender';$('owner-piece').value=Object.hasOwn(flairPieces,f.piece)?f.piece:'knight';$('owner-effect').value=['solid','gradient','glow'].includes(f.effect)?f.effect:'gradient';ownerPreview();}
+  function ownerDate(ms){return new Date(ms).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
+  function ownerEmpty(el,msg){const p=document.createElement('p');p.className='meta';p.textContent=msg;el.append(p);}
+  function ownerGameList(id,games){
+    const list=$(id);list.replaceChildren();if(!games?.length){ownerEmpty(list,'No completed ranked games yet.');return;}
+    for(const g of games){const row=document.createElement('div');row.className='owner-activity-row';const top=document.createElement('div');top.className='owner-game-top';const names=document.createElement('strong'),score=document.createElement('span'),meta=document.createElement('small');const white=document.createElement('span'),black=document.createElement('span');renderIdentity(white,g.white,'Deleted player');renderIdentity(black,g.black,'Deleted player');names.append(white,document.createTextNode(' vs '),black);score.textContent=g.outcome;top.append(names,score);const signed=n=>(n>=0?'+':'')+n;meta.textContent=g.category+' · '+ownerDate(g.createdAt)+' · White '+signed(g.white.delta)+' / Black '+signed(g.black.delta)+' Elo';row.append(top,meta);list.append(row);}
+  }
+  function ownerAudit(rows){
+    const labels={appearance:'Appearance updated',suspend_ranked:'Ranked access suspended',restore_ranked:'Ranked access restored',pause_ranked:'Ranked play paused',resume_ranked:'Ranked play reopened',publish_announcement:'Announcement published',clear_announcement:'Announcement cleared'};
+    const list=$('owner-audit-list');list.replaceChildren();if(!rows?.length){ownerEmpty(list,'No owner actions recorded yet.');return;}
+    for(const event of rows){const row=document.createElement('div');row.className='owner-activity-row';const title=document.createElement('strong'),meta=document.createElement('small');title.textContent=(labels[event.action]||event.action)+(event.target_id?' · #'+event.target_id:'');meta.textContent=ownerDate(event.created_at)+' · '+event.detail;row.append(title,meta);list.append(row);}
+  }
+  function ownerSiteRender(site){
+    ownerSite=site;siteRender(site);
+    const open=site.rankedOpen;for(const id of ['owner-health-state','owner-ranked-state']){text(id,open?'Open':'Paused');$(id).dataset.state=open?'open':'closed';}
+    text('owner-toggle-ranked',open?'Pause ranked play':'Reopen ranked play');$('owner-toggle-ranked').classList.toggle('owner-danger',open);
+    const note=site.announcement;show('owner-live-message',!!note);text('owner-live-message',note?'Live announcement: '+note.message+(note.until?' · Until '+ownerDate(note.until):' · Until cleared'):'');
+  }
   function ownerRenderData(data){
-    text('owner-stat-accounts',data.stats.accounts);text('owner-stat-rated',data.stats.ratedGames);text('owner-stat-active',data.stats.activeGames);text('owner-stat-password',data.stats.passwordAccounts);
+    for(const [id,key] of Object.entries({accounts:'accounts',rated:'ratedGames',active:'activeGames',password:'passwordAccounts',new:'newAccounts',recent:'recentGames',queued:'queued',suspended:'suspended'}))text('owner-stat-'+id,data.stats[key]??'—');
     const list=$('owner-players');list.replaceChildren();
-    if(!data.players.length){const p=document.createElement('p');p.className='meta';p.textContent='No matching players.';list.append(p);}
-    for(const player of data.players){const row=document.createElement('div');row.className='owner-player-row';const left=document.createElement('div'),name=document.createElement('span'),details=document.createElement('small'),right=document.createElement('strong');renderIdentity(name,player,'Player');details.textContent='#'+player.playerId+' · '+player.games+' rated games';right.textContent=player.rapid+' rapid';left.append(name,details);row.append(left,right);list.append(row);}
-    ownerNextCursor=data.nextCursor;show('owner-next',ownerNextCursor!=null);
+    if(!data.players.length)ownerEmpty(list,'No matching players.');
+    for(const player of data.players){
+      const row=document.createElement('button');row.type='button';row.className='owner-player-row';row.onclick=()=>ownerPlayer(player.playerId);
+      const left=document.createElement('div'),name=document.createElement('span'),details=document.createElement('small'),right=document.createElement('div'),score=document.createElement('strong'),status=document.createElement('small');
+      renderIdentity(name,player,'Player');details.textContent='#'+player.playerId+' · '+player.games+' rated games';right.className='owner-row-end';score.textContent=player.rapid+' rapid';status.className='owner-status-pill'+(player.suspended?'':' normal');status.textContent=player.suspended?'Suspended':'View details →';right.append(score,status);left.append(name,details);row.append(left,right);list.append(row);
+    }
+    ownerNextCursor=data.nextCursor;show('owner-next',ownerNextCursor!=null);show('owner-first',ownerCursor>0);
+    ownerGameList('owner-latest',(data.games||[]).slice(0,5));ownerGameList('owner-game-list',data.games);ownerAudit(data.audit);ownerSiteRender(data.site);
+  }
+  function ownerPlayerRender(player){
+    ownerSelected=player;ownerSwitchTab('players');
+    renderIdentity($('owner-selected-name'),player,'Player');text('owner-selected-id','#'+player.playerId+' · Joined '+new Date(player.createdAt).toLocaleDateString());
+    text('owner-selected-status',player.suspended?'Suspended'+(player.suspensionUntil?' until '+ownerDate(player.suspensionUntil):' until restored'):'Active');$('owner-selected-status').dataset.state=player.suspended?'closed':'open';
+    const grid=$('owner-selected-ratings');grid.replaceChildren();
+    for(const r of player.ratings){const tile=document.createElement('div');tile.className='account-rating-tile';const label=document.createElement('div'),score=document.createElement('strong'),detail=document.createElement('small');label.className='account-rating-label';label.textContent=r.category;score.textContent=r.rating;detail.textContent=r.games+' games · '+r.wins+'W '+r.draws+'D '+r.losses+'L';tile.append(label,score,detail);grid.append(tile);}
+    show('owner-moderation-form',player.playerId!==777);show('owner-restore',player.suspended);text('owner-suspend',player.suspended?'Update suspension':'Suspend ranked play');ownerGameList('owner-selected-games',player.games);show('owner-player-detail',true);
+  }
+  function ownerHandleError(res){
+    if(res.locked){ownerLeave();ownerNotice('Owner access expired. Confirm your password again.');}
+    else if(res.status===401||res.status===403){ownerLeave();accountRefresh();ownerNotice(res.error||'Owner access unavailable.','error');}
+    else ownerNotice(res.error||'Owner panel unavailable. Try again.','error');
   }
   async function ownerLoad(cursor=0){
-    if(ownerBusy||accountData?.role!=='owner'||page!=='owner')return;
-    const epoch=ownerEpoch;ownerBusy=true;ownerView();const res=await onlineAPI({action:'account_owner_dashboard',search:$('owner-search').value.trim(),cursor});
+    if(ownerBusy||!isOwner()||page!=='owner')return;
+    const epoch=ownerEpoch;ownerBusy=true;ownerView();const res=await onlineAPI({action:'account_owner_dashboard',search:$('owner-search').value.trim(),filter:$('owner-filter').value,cursor});
     if(epoch!==ownerEpoch||page!=='owner')return;ownerBusy=false;
     if(res.ok){const wasUnlocked=ownerUnlocked;ownerUnlocked=true;ownerCursor=cursor;if(!wasUnlocked)ownerStyleSync();ownerRenderData(res);clearTimeout(ownerTimer);ownerTimer=setTimeout(()=>{ownerLeave();ownerNotice('Owner access expired. Confirm your password again.');},Math.max(0,res.unlockUntil-Date.now()));ownerNotice('');}
-    else{ownerUnlocked=false;$('owner-players').replaceChildren();ownerNotice(res.locked?'':res.error||'Owner panel unavailable.','error');}
+    else if(res.locked){ownerUnlocked=false;ownerSelected=null;$('owner-players').replaceChildren();ownerNotice('');}else ownerHandleError(res);
     ownerView();
   }
-  function ownerEnter(){ownerView();if(!accountLoaded){accountRefresh();return;}if(accountData?.role==='owner')ownerLoad(0);}
+  function ownerEnter(){if(!isOwner()){switchPage('home');return;}ownerView();ownerLoad(0);}
+  async function ownerPlayer(id){
+    if(ownerBusy||!ownerUnlocked||!isOwner())return;const epoch=ownerEpoch;ownerBusy=true;ownerView();
+    const res=await onlineAPI({action:'account_owner_player',playerId:id});if(epoch!==ownerEpoch||page!=='owner')return;ownerBusy=false;
+    if(res.ok){ownerPlayerRender(res.player);ownerNotice('');$('owner-player-detail').scrollIntoView({block:'nearest',behavior:'smooth'});}else ownerHandleError(res);ownerView();
+  }
+  async function ownerWrite(action,payload,message,refreshPlayer=false){
+    if(ownerBusy||!ownerUnlocked||!isOwner())return;
+    const epoch=ownerEpoch,selected=ownerSelected?.playerId;ownerBusy=true;ownerNotice('');ownerView();
+    const res=await onlineAPI({action,...payload});if(epoch!==ownerEpoch||page!=='owner')return;ownerBusy=false;
+    if(!res.ok){ownerHandleError(res);ownerView();return;}
+    if(res.site)ownerSiteRender(res.site);await ownerLoad(ownerCursor);if(epoch!==ownerEpoch)return;
+    if(refreshPlayer&&selected&&ownerUnlocked)await ownerPlayer(selected);if(epoch!==ownerEpoch)return;ownerNotice(message);notify(message);ownerView();
+  }
   listen('owner-unlock-form','submit',async e=>{
-    e.preventDefault();if(ownerBusy||accountData?.role!=='owner')return;
+    e.preventDefault();if(ownerBusy||!isOwner())return;
     const epoch=ownerEpoch,username=accountData.username,password=$('owner-password').value;ownerBusy=true;ownerNotice('');ownerView();
     let res;try{const params=await onlineAPI({action:'account_password_params',username});if(!params.ok||params.iterations!==600000)throw Error(params.error||'Could not prepare password check.');res=await onlineAPI({action:'account_owner_unlock',...await passwordProof(password,params.salt)});}catch(err){res={ok:false,error:err.message};}
     $('owner-password').value='';if(epoch!==ownerEpoch||page!=='owner')return;ownerBusy=false;ownerView();if(res.ok)ownerLoad(0);else ownerNotice(res.error||'Incorrect password.','error');
   });
   listen('owner-lock','click',async()=>{if(ownerBusy)return;ownerBusy=true;ownerView();const epoch=ownerEpoch,res=await onlineAPI({action:'account_owner_lock'});if(epoch!==ownerEpoch)return;ownerLeave();if(!res.ok)ownerNotice('Panel hidden locally, but server lock could not be confirmed.','error');});
+  for(const b of all('[data-owner-tab]'))b.addEventListener('click',()=>ownerSwitchTab(b.dataset.ownerTab));
   for(const id of ['owner-color','owner-piece','owner-effect'])listen(id,'change',ownerPreview);
   listen('owner-style-form','submit',async e=>{
-    e.preventDefault();if(ownerBusy||!ownerUnlocked)return;
+    e.preventDefault();if(ownerBusy||!ownerUnlocked||!isOwner())return;
     const epoch=ownerEpoch;ownerBusy=true;ownerView();const res=await onlineAPI({action:'account_owner_customize',color:$('owner-color').value,piece:$('owner-piece').value,effect:$('owner-effect').value});
     if(epoch!==ownerEpoch||page!=='owner')return;ownerBusy=false;
     if(res.ok){accountData=res.account;rankAccount=res.account;accountRender();renderIdentity($('owner-heading'),accountData,'Owner');ownerStyleSync();ownerNotice('Appearance saved.','info');notify('Owner appearance saved');}
-    else{if(res.locked){ownerUnlocked=false;$('owner-players').replaceChildren();}ownerNotice(res.error||'Unable to save appearance.','error');}ownerView();
+    else ownerHandleError(res);ownerView();
   });
   listen('owner-search-form','submit',e=>{e.preventDefault();ownerLoad(0);});
+  listen('owner-filter','change',()=>ownerLoad(0));
   listen('owner-refresh','click',()=>ownerLoad(ownerCursor));
+  listen('owner-overview-refresh','click',()=>ownerLoad(0));
+  listen('owner-activity-refresh','click',()=>ownerLoad(ownerCursor));
+  listen('owner-first','click',()=>ownerLoad(0));
   listen('owner-next','click',()=>{if(ownerNextCursor!=null)ownerLoad(ownerNextCursor);});
+  listen('owner-player-close','click',()=>{ownerSelected=null;show('owner-player-detail',false);});
+  listen('owner-moderation-form','submit',e=>{e.preventDefault();if(!ownerSelected||ownerSelected.playerId===777)return;const period=$('owner-suspension-period').value,reason=$('owner-suspension-reason').value;if(confirm('Suspend new ranked games for '+ownerSelected.username+' (#'+ownerSelected.playerId+')? Ongoing games will continue.'))ownerWrite('account_owner_moderate',{mode:'suspend',playerId:ownerSelected.playerId,period,reason},'Ranked access suspended',true);});
+  listen('owner-restore','click',()=>{if(ownerSelected&&confirm('Restore ranked access for '+ownerSelected.username+'?'))ownerWrite('account_owner_moderate',{mode:'restore',playerId:ownerSelected.playerId},'Ranked access restored',true);});
+  listen('owner-toggle-ranked','click',()=>{if(!ownerSite)return;const open=!ownerSite.rankedOpen;if(confirm(open?'Reopen ranked matchmaking?':'Pause new ranked matchmaking for everyone? Current games will continue.'))ownerWrite('account_owner_ranked',{open},open?'Ranked matchmaking reopened':'Ranked matchmaking paused');});
+  listen('owner-announcement-form','submit',e=>{e.preventDefault();const message=$('owner-message').value.trim();if(!message)return;if(confirm('Publish this message to all Chessalytic visitors?'))ownerWrite('account_owner_announcement',{message,tone:$('owner-message-tone').value,period:$('owner-message-period').value},'Announcement published');});
+  listen('owner-clear-message','click',()=>{if(confirm('Remove the public announcement?')){ $('owner-message').value='';ownerWrite('account_owner_announcement',{message:''},'Announcement cleared');}});
   const accountCategories=[['bullet','Bullet','⚡'],['blitz','Blitz','♞'],['rapid','Rapid','◷'],['classical','Classical','♜']];
   const accountSecretIds=['account-create-password','account-create-confirm','account-login-password','account-key-input','account-security-recovery','account-security-password','account-security-confirm'];
   const asHex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
@@ -1247,9 +1334,8 @@
     $('account-shortcut').classList.toggle('signed-in',!!accountData);
     show('header-identity',!!accountData);show('account-shortcut',!accountData);
     if(accountData){renderIdentity($('header-identity'),accountData,'Account');$('header-identity').title='Your account · #'+accountData.playerId;}
-    const owner=accountData?.role==='owner'&&accountData.playerId===777;
-    show('owner-nav',owner);show('owner-open',owner);
-    if(!owner&&ownerUnlocked)ownerLeave();
+    ownerFab();
+    if(!isOwner()&&page==='owner')switchPage('home');
     $('account-shortcut').title=accountData?'Account · '+accountData.username:'Your chess account';
     if(accountNewKey)text('account-recovery-key',accountNewKey.match(/.{1,8}/g).join('-'));else text('account-recovery-key','');
     show('account-security',accountLoaded&&!!accountData);
@@ -1278,10 +1364,10 @@
     catch(e){res={ok:false,error:e?.message||'Unable to prepare secure sign-in.'};}
     accountBusy=false;accountLoaded=true;
     if(res.ok){
-      accountData=res.account||null;if(typeof res.passwordEnabled==='boolean')accountPasswords=res.passwordEnabled;
+      accountData=res.account||null;if(typeof res.passwordEnabled==='boolean')accountPasswords=res.passwordEnabled;if(res.site)siteRender(res.site);
       if(res.key)accountNewKey=res.key;if(!accountData){accountNewKey=null;accountSecurityOpen=false;}
       if(action==='account_password_set')accountSecurityOpen=false;accountNotice('');
-    }else accountNotice(res.error||'Could not connect to your account. Try again.','error');
+    }else{if(action==='account_me'){accountData=null;ownerFab();}accountNotice(res.error||'Could not connect to your account. Try again.','error');}
     clearAccountSecrets();accountRender();
     if(page==='owner')ownerEnter();
     if(res.ok&&action==='account_create'){notify('Account created');$('account-recovery').scrollIntoView({block:'nearest',behavior:'smooth'});}
@@ -1306,14 +1392,14 @@
   listen('account-copy-key','click',()=>{if(accountNewKey)copy(accountNewKey);});
   listen('account-key-saved','click',()=>{accountNewKey=null;accountRender();notify('Recovery key hidden');});
   listen('account-logout','click',()=>{if(accountNewKey&&!confirm('Have you saved your recovery key? It cannot be retrieved after signing out.'))return;accountRequest('account_logout');});
-  let rankAccount=null,rankQueue=null,rankBusy=false,rankLoaded=false,rankTimer=null,rankCancelOnLeave=false;
+  let rankAccount=null,rankQueue=null,rankBusy=false,rankLoaded=false,rankTimer=null,rankCancelOnLeave=false,rankRestrictionText='';
   const rankCategory=control=>({'1+0':'bullet','3+2':'blitz','5+0':'blitz','5+3':'blitz','10+0':'rapid','15+10':'rapid','30+0':'classical'})[control];
   function rankInfo(msg=''){text('ranked-info',msg);show('ranked-info',!!msg);}
   function rankRender(){
     show('ranked-loading',!rankLoaded);show('ranked-signin',rankLoaded&&!rankAccount&&!rankQueue);
     show('ranked-ready',rankLoaded&&!!rankAccount&&!rankQueue);show('ranked-searching',!!rankQueue);
     show('online-private-setup',!rankQueue);
-    $('ranked-find').disabled=rankBusy;$('ranked-cancel').disabled=rankBusy;$('ranked-control').disabled=rankBusy;
+    $('ranked-find').disabled=rankBusy||siteState?.rankedOpen===false;$('ranked-cancel').disabled=rankBusy;$('ranked-control').disabled=rankBusy;
     if(rankAccount)renderIdentity($('ranked-account-name'),rankAccount,'Player');
     const r=rankAccount?.ratings?.find(x=>x.category===rankCategory($('ranked-control').value));text('ranked-rating',r?r.rating:'—');
     if(rankQueue){const waited=Math.max(0,Math.floor((Date.now()-rankQueue.startedAt)/1000));text('ranked-elapsed',rankQueue.control+' · '+waited+'s elapsed');}
@@ -1328,9 +1414,9 @@
     if(rankBusy||onlineCred)return;
     rankBusy=true;rankRender();rankInfo('');const res=await onlineAPI({action,...extra});rankBusy=false;rankLoaded=true;
     if(onlineCred)return;
-    if(res.ok){if(res.account)rankAccount=res.account;rankQueue=res.queue||null;if(res.room)rankAdopt(res.room);else if(action==='rank_poll'&&!rankQueue)rankInfo('The search expired. Start a new search.');}
+    if(res.ok){if(res.account)rankAccount=res.account;rankQueue=res.queue||null;if(res.restriction){rankRestrictionText=res.restriction;rankInfo(res.restriction);}else rankRestrictionText='';if(res.room)rankAdopt(res.room);else if(action==='rank_poll'&&!rankQueue)rankInfo('The search expired. Start a new search.');}
     else if(res.status===401){rankAccount=null;rankQueue=null;}
-    else{rankInfo(res.error||'Could not connect to matchmaking.');if(action!=='rank_poll')rankQueue=null;}
+    else{rankInfo(res.error||'Could not connect to matchmaking.');if(res.restriction)rankRestrictionText=res.restriction;if(action!=='rank_poll'||res.restriction||res.status===403)rankQueue=null;}
     if(rankCancelOnLeave){rankCancelOnLeave=false;if(rankQueue&&!onlineCred&&action!=='rank_cancel'){rankRequest('rank_cancel');return;}}
     rankRender();rankSchedule();
   }
@@ -1490,5 +1576,6 @@
   const initialHash=location.hash.slice(1);
   if(initialHash.startsWith('analysis?fen=')){try{const fen=decodeURIComponent(initialHash.slice(13));assertPosition(fen);switchPage('analysis');els.input.value=fen;draftFen=fen;renderBoard(fen,null,null,null);text('sub','Shared position');showMsg('Shared position loaded. Select Analyze game.',true);}catch(e){switchPage('analysis');showMsg('Shared position is invalid.');}}else if(initialHash.startsWith('online?room='))onlineInvite(initialHash.slice(12));else switchPage(initialHash||'home');
   if(page!=='account'&&page!=='owner')accountRefresh();
+  setInterval(siteRefresh,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){siteRefresh();if(accountData&&!ownerBusy&&page!=='owner')accountRefresh();}});
 
 })();

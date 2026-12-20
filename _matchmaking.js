@@ -1,3 +1,4 @@
+import {rankRestriction} from './_owner.js';
 import {rankedIdentities} from './_identity.js';
 /* Ranked matchmaking. Only authenticated accounts can join a ranked queue. */
 import {accountSchema,signedInAccount,accountProfile,ratingCategory,recordRankedResult,randomHex} from './_accounts.js';
@@ -53,8 +54,9 @@ async function pair(db,account,queue){
  if(!own)return;
  const candidate=await db.prepare(`SELECT q.account_id,q.queued_at,r.rating FROM ca_queue q JOIN ca_ratings r ON r.account_id=q.account_id AND r.category=?
   WHERE q.account_id<>? AND q.control=? AND q.touched_at>? AND NOT EXISTS(SELECT 1 FROM ca_ranked_locks l WHERE l.account_id=q.account_id)
+  AND NOT EXISTS(SELECT 1 FROM ca_ranked_suspensions s WHERE s.account_id=q.account_id AND (s.until_at=0 OR s.until_at>?))
   AND ABS(r.rating-?)<=? ORDER BY ABS(r.rating-?),q.queued_at LIMIT 1`)
-  .bind(cat,account.id,queue.control,now-LEASE,own.rating,maxDiff(now-queue.queued_at),own.rating).first();
+  .bind(cat,account.id,queue.control,now-LEASE,now,own.rating,maxDiff(now-queue.queued_at),own.rating).first();
  if(!candidate)return;
  // Both queue rows, current ratings, and both active-game locks are checked again inside one transaction.
  const currentCode=code(),whiteFirst=!!(crypto.getRandomValues(new Uint8Array(1))[0]&1);
@@ -65,10 +67,12 @@ async function pair(db,account,queue){
   JOIN ca_ratings rb ON rb.account_id=b.account_id AND rb.category=?
   WHERE a.account_id=? AND a.account_id<>b.account_id AND a.control=? AND b.control=?
   AND a.touched_at>? AND b.touched_at>? AND ABS(ra.rating-rb.rating)<=?
-  AND NOT EXISTS(SELECT 1 FROM ca_ranked_locks l WHERE l.account_id IN (a.account_id,b.account_id))`;
+  AND NOT EXISTS(SELECT 1 FROM ca_ranked_locks l WHERE l.account_id IN (a.account_id,b.account_id))
+  AND EXISTS(SELECT 1 FROM ca_site_control WHERE id=1 AND ranked_open=1)
+  AND NOT EXISTS(SELECT 1 FROM ca_ranked_suspensions s WHERE s.account_id IN (a.account_id,b.account_id) AND (s.until_at=0 OR s.until_at>?))`;
  await db.batch([
   db.prepare('INSERT INTO ca_ranked_matches(code,control,category,white_id,black_id,white_rating,black_rating,created_at) '+continuation)
-   .bind(currentCode,queue.control,cat,now,black,cat,cat,white,queue.control,queue.control,now-LEASE,now-LEASE,maxDiff(now-queue.queued_at)),
+   .bind(currentCode,queue.control,cat,now,black,cat,cat,white,queue.control,queue.control,now-LEASE,now-LEASE,maxDiff(now-queue.queued_at),now),
   db.prepare(`INSERT INTO chessalytic_rooms(code,host_hash,guest_hash,host_side,control,status,white_ms,black_ms,increment_ms,turn_since,created_at,expires_at)
    SELECT code,'acct:'||white_id,'acct:'||black_id,'w',control,'active',?,?,?,?,?,? FROM ca_ranked_matches WHERE code=?`)
    .bind(minutes*60000,minutes*60000,increment*1000,now,now,now+2*86400000,currentCode),
@@ -88,14 +92,17 @@ export async function matchAction(db,request,b,core){
   const room=await resume(db,account,core);
   if(room)return json({ok:true,room,queue:null});
   if(b.action==='rank_resume'){
+   const restriction=await rankRestriction(db,account.id,now);
    const queue=await getQueue(db,account.id);
-   return json({ok:true,account:await accountProfile(db,account),queue:queue&&queue.touched_at>now-LEASE?{control:queue.control,startedAt:queue.queued_at}:null});
+   return json({ok:true,account:await accountProfile(db,account),restriction,queue:!restriction&&queue&&queue.touched_at>now-LEASE?{control:queue.control,startedAt:queue.queued_at}:null});
   }
   if(b.action==='rank_cancel'){
    await db.prepare('DELETE FROM ca_queue WHERE account_id=?').bind(account.id).run();
    const matched=await resume(db,account,core);
    return json({ok:true,room:matched,queue:null});
   }
+  const restriction=await rankRestriction(db,account.id,now);
+  if(restriction){await db.prepare('DELETE FROM ca_queue WHERE account_id=?').bind(account.id).run();return json({ok:false,error:restriction,restriction},403);}
   if(b.action==='rank_join'){
    if(!ratingCategory(b.control))return error('Choose a rated time control.');
    // Bound stale-queue cleanup and prevent entering while an active match exists.
@@ -105,8 +112,10 @@ export async function matchAction(db,request,b,core){
     db.prepare('DELETE FROM ca_ranked_matches WHERE code IN (SELECT m.code FROM ca_ranked_matches m WHERE NOT EXISTS(SELECT 1 FROM chessalytic_rooms r WHERE r.code=m.code) AND NOT EXISTS(SELECT 1 FROM ca_ranked_locks l WHERE l.code=m.code) LIMIT 20)'),
     db.prepare(`INSERT INTO ca_queue(account_id,control,queued_at,touched_at) SELECT ?,?,?,?
      WHERE NOT EXISTS(SELECT 1 FROM ca_ranked_locks WHERE account_id=?)
+     AND EXISTS(SELECT 1 FROM ca_site_control WHERE id=1 AND ranked_open=1)
+     AND NOT EXISTS(SELECT 1 FROM ca_ranked_suspensions WHERE account_id=? AND (until_at=0 OR until_at>?))
      ON CONFLICT(account_id) DO UPDATE SET control=excluded.control,
-     queued_at=CASE WHEN ca_queue.control=excluded.control AND ca_queue.touched_at>? THEN ca_queue.queued_at ELSE excluded.queued_at END,touched_at=excluded.touched_at`).bind(account.id,b.control,now,now,account.id,now-LEASE)
+     queued_at=CASE WHEN ca_queue.control=excluded.control AND ca_queue.touched_at>? THEN ca_queue.queued_at ELSE excluded.queued_at END,touched_at=excluded.touched_at`).bind(account.id,b.control,now,now,account.id,account.id,now,now-LEASE)
    ]);
   }else{
    await db.prepare('UPDATE ca_queue SET touched_at=? WHERE account_id=? AND touched_at>? AND touched_at<=?').bind(now,account.id,now-LEASE,now-8000).run();

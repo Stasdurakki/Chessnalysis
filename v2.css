@@ -277,3 +277,26 @@ button,.hub-time,.hub-tool,.nav button,.site-tab{transition:background .16s ease
 @media(max-width:900px){.header-identity{max-width:100px;padding:6px;font-size:11px}.owner-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-panel{max-width:100%}}
 @media(max-width:410px){.header-identity{max-width:78px}.owner-style-grid{grid-template-columns:1fr}.owner-stats strong{font-size:23px}.owner-hero-symbol{font-size:38px}.header-identity .player-name{max-width:58px}}
 .ranked-account{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;margin-bottom:8px}.ranked-account strong{font-size:14px;min-width:0}
+
+/* Private owner control center; button is created only after authenticated owner lookup. */
+.owner-fab{position:fixed;bottom:24px;right:24px;z-index:45;width:56px;height:56px;border-radius:18px;display:grid;place-items:center;background:linear-gradient(145deg,#a88aff,#7954d4);border:1px solid #d2bfff80;color:#fff;box-shadow:0 8px 24px #6b46bd55;font-size:29px;line-height:1;transition:transform .18s,box-shadow .18s}
+.owner-fab:active{transform:scale(.94)}.owner-fab:hover{box-shadow:0 10px 28px #6b46bd85}
+.owner-toolbar{display:flex;align-items:center;gap:8px;justify-content:space-between;min-width:0;flex-wrap:wrap}
+.owner-tabs{display:flex;gap:6px;min-width:0;overflow:auto;scrollbar-width:thin;padding:2px 0;flex:1 1 280px}
+.owner-tabs button{white-space:nowrap;flex:none;font-size:12px;padding:9px 11px}
+.owner-tabs button.active{color:var(--accent);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--field))}
+.owner-health{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line);background:var(--field);border-radius:10px;padding:12px;margin-top:12px;font-size:13px}
+.owner-health strong[data-state="open"]{color:#59bd9c}.owner-health strong[data-state="closed"]{color:#e6a25a}
+.owner-filter{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);margin:8px 0 12px}.owner-filter select{max-width:180px}
+.owner-player-row{cursor:pointer;text-align:left;width:100%;font-family:inherit;color:var(--fg)}.owner-player-row:hover,.owner-player-row:focus-visible{border-color:var(--accent)}
+.owner-player-row .owner-row-end{display:grid;text-align:right;gap:4px;flex:none}.owner-player-row .owner-row-end>strong{font-size:14px}
+.owner-status-pill{font-size:11px;color:#dfa665}.owner-status-pill.normal{color:var(--muted)}
+.owner-activity{display:grid;gap:8px;margin-top:10px}.owner-activity-row{display:grid;gap:5px;border-bottom:1px solid var(--line);padding:10px 0}.owner-activity-row:last-child{border-bottom:0}.owner-activity-row strong{font-size:13px}.owner-activity-row small{color:var(--muted);font-size:12px}.owner-activity-row .owner-game-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.owner-activity-row .owner-game-top span{flex:none;color:var(--muted);font-size:12px}
+.owner-danger{color:#eb8d8d;border-color:#bc555580}
+#owner-player-detail .account-rating-grid{margin:14px 0}
+.owner-live-message{background:var(--field);border:1px solid var(--line);border-radius:9px;padding:12px;font-size:13px;margin-top:10px;overflow-wrap:anywhere}
+#owner-message{width:100%;resize:vertical}
+.site-announcement{display:flex;gap:10px;align-items:center;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 12%,var(--panel));padding:12px 15px;border-radius:11px;margin-bottom:14px;font-size:14px;overflow-wrap:anywhere}
+.site-announcement[data-tone="success"]{border-color:#59bd9c80;background:color-mix(in srgb,#59bd9c 13%,var(--panel))}.site-announcement[data-tone="warning"]{border-color:#e6a25a90;background:color-mix(in srgb,#e6a25a 13%,var(--panel))}
+#site-announcement-tone{flex:none;color:var(--accent)}.site-announcement[data-tone="warning"] #site-announcement-tone{color:#e6a25a}
+@media(max-width:900px){.owner-fab{bottom:calc(77px + env(safe-area-inset-bottom));right:max(15px,env(safe-area-inset-right));width:48px;height:48px;border-radius:15px;font-size:25px}.owner-tabs{flex-basis:100%}.owner-tabs button{font-size:12px;padding:8px 10px}.owner-toolbar #owner-lock{margin-left:auto}.owner-player-row{padding:10px}.owner-style-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
