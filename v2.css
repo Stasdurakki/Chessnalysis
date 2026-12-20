@@ -164,3 +164,27 @@ button,.hub-time,.hub-tool,.nav button,.site-tab{transition:background .16s ease
 :root[data-motion=off] button,:root[data-motion=off] .coach-meter i{transition:none!important;transform:none!important}
 @media(prefers-reduced-motion:reduce){.page-enter,.feedback-mark,.board-feedback{animation:none!important}button,.coach-meter i{transition:none!important;transform:none!important}}
 @media screen and (max-width:680px){.mobile-active .page-panel>.card #coach-panel{gap:10px}.coach-knowledge{padding:12px;gap:8px}.coach-detail{padding:11px;gap:6px}.coach-lesson-title{font-size:16px}.coach-knowledge h3{font-size:16px}.coach-knowledge p,.coach-detail p{font-size:12px}.coach-stages>span{min-height:30px;font-size:11px}.coach-score>div{padding:9px 6px}.coach-score strong{font-size:18px}.coach-choice button{min-height:57px!important;font-size:12px!important;padding:9px!important}.coach-line{max-height:100px;overflow:auto}.coach-san{font-size:10px}.coach-lesson-nav>button{min-height:42px}.coach-actions .home-primary{width:auto}}
+
+/* Private online rooms use the same board and workspace design system. */
+.hub-online-cta{display:flex;align-items:center;text-align:left;gap:10px;width:100%;padding:11px 12px;border:1px solid color-mix(in srgb,var(--accent) 37%,var(--line));border-radius:11px;background:color-mix(in srgb,var(--accent) 8%,var(--field));color:var(--fg);cursor:pointer}
+.hub-online-cta>span:nth-child(2){flex:1;min-width:0}.hub-online-cta strong,.hub-online-cta small{display:block}.hub-online-cta strong{font-size:13px}.hub-online-cta small{font-size:11px;color:var(--muted);margin-top:4px}.hub-online-cta b{color:var(--accent)}.hub-online-icon{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:8px;font-size:23px;color:var(--accent);background:var(--field)}
+.online-room-card .section-head>div{min-width:0}.online-room-card .section-head .meta{margin:3px 0 0}
+.online-connection[data-state=connected]{color:#76bf91;border-color:color-mix(in srgb,#76bf91 50%,var(--line))}
+.online-connection[data-state=offline]{color:var(--danger);border-color:var(--danger)}
+.online-connection[data-state=connecting]{color:var(--accent)}
+.online-setup,.online-room,.online-create,.online-join{display:flex;flex-direction:column;gap:10px;min-width:0}
+.online-create h3,.online-join h3{font-size:15px;letter-spacing:-.25px;margin:0 0 3px}.online-create label,.online-join label{font-size:12px;color:var(--muted)}
+.online-join{padding-top:15px;border-top:1px solid var(--line)}
+#online-code{border:1px solid var(--line);background:var(--field);color:var(--fg);height:45px;border-radius:9px;padding:10px 12px;min-width:0;font-size:16px;text-transform:uppercase;letter-spacing:.35px}
+.online-join-button{width:100%}
+.online-notice{background:var(--field);border:1px solid var(--line);border-radius:9px;padding:12px;font-size:12px;line-height:1.5;color:var(--muted)}
+.online-notice[data-kind=error]{border-color:var(--danger);color:var(--danger)}
+.invite-code{padding:18px 12px;background:var(--field);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center}
+.invite-code>span{font-size:12px;color:var(--muted)}.invite-code strong{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:2px;font-size:clamp(21px,3.6vw,31px);font-weight:750;color:var(--accent);overflow-wrap:anywhere;line-height:1.2}
+.invite-code .button-row{justify-content:center}
+.online-room-details{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font-size:12px;color:var(--muted)}
+.online-turn{padding:12px;border:1px solid var(--line);background:var(--field);border-radius:10px;font-size:14px;font-weight:700}
+.online-turn[data-state=mine]{color:var(--accent);border-color:var(--accent)}.online-turn[data-state=done]{color:#75bd90}
+.online-draw{padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--field);border:1px solid var(--accent);border-radius:10px;font-size:13px}
+.online-actions{gap:8px;flex-wrap:wrap}.online-play-link{margin-top:3px}
+@media screen and (max-width:680px){.online-room-card .section-head>div{flex:1}.invite-code strong{font-size:24px;letter-spacing:1.2px}.invite-code{padding:14px 9px}.online-room-details{font-size:11px}.online-turn{font-size:13px}.hub-online-cta{padding:10px 9px}}

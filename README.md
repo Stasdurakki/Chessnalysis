@@ -1,6 +1,6 @@
 # Chessalytic
 
-Chessalytic is a free, account-free chess analysis and training platform. Review your games, understand mistakes, practice tactics and openings, or challenge a computer opponent — all in one browser-based workspace.
+Chessalytic is a free, account-free chess analysis and training platform. Review your games, understand mistakes, practice tactics and openings, challenge a computer opponent, or play a friend online — all in one browser-based workspace.
 
 ## Features
 
@@ -14,6 +14,7 @@ Chessalytic is a free, account-free chess analysis and training platform. Review
 - Play against computer opponents of different approximate strengths, or against another player on the same device.
 - Choose Bullet, Blitz, Rapid, Classical or untimed games.
 - Resume unfinished games and review completed games in your library.
+- Create private online rooms and invite a friend using a room code or link. Server-validated chess moves, synchronized clocks, draw offers, resignation and reconnecting are supported. Online games use a server connection and continue while a player is away.
 
 ### Training
 - Solve legally verified mate puzzles, with mirrored and color-swapped variations.
@@ -28,11 +29,11 @@ Chessalytic is a free, account-free chess analysis and training platform. Review
 
 ## Privacy
 
-Chess analysis runs using Stockfish on the device. Reviews, game history, preferences and training progress are stored in the browser, without requiring an account. Clearing browser data can delete local records, so local data exports are available.
+Chess analysis runs using Stockfish on the device. Reviews, local game history, preferences and training progress are stored in the browser, without requiring an account. Online rooms additionally store move history, clock state, room codes and hashed player-session tokens in a server database. Private room codes should only be shared with the intended opponent. The player-session token is saved in the browser for reconnecting; clearing browser data can remove access to an unfinished room. Waiting rooms expire after a day, active rooms after two days without an update, and completed rooms after seven days; expired records are cleaned up when new rooms are created. No online chat or player profiles are included.
 
 ## About engine results
 
-Move classifications, accuracy estimates, puzzle difficulty and computer ratings are approximate rather than official ratings. Deep analysis may take considerable time. The puzzle library contains composed chess positions and the daily challenge rotates through a finite verified collection. Local game clocks pause when leaving the play workspace or hiding the tab; timeout adjudication is simplified. Online multiplayer and cross-device synchronization are not available.
+Move classifications, accuracy estimates, puzzle difficulty and computer ratings are approximate rather than official ratings. Deep analysis may take considerable time. The puzzle library contains composed chess positions and the daily challenge rotates through a finite verified collection. Local game clocks pause when leaving the play workspace or hiding the tab; online clocks do not pause. Timeout adjudication and automatic repetition/draw rules are simplified. Online play is currently private, invite-based and near-real-time via polling; public matchmaking, online ratings, anti-cheat detection and synchronized accounts are not available.
 
 ## Credits
 

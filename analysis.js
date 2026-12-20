@@ -317,6 +317,7 @@
 
   var running = false;
   function onAnalyze() {
+    if(onlineState?.status==='active'){showMsg('Finish or synchronize your online game before starting a new engine analysis.');return;}
     if (running) { cancelled = true; if (engine) engine.stop(); return; }
     showMsg('');
     var parsed = parseInput(els.input.value);
@@ -626,6 +627,7 @@
     analysis:['Game analysis','Review your games, find the turning points, and explore better moves.','Analysis board'],
     editor:['Position editor','Create a custom chess position and send it to the engine.','Position setup'],
     play:['Play chess','Challenge a computer or a friend on the same device.','Game board'],
+    online:['Online play','Create a private room and invite a friend.','Online chessboard'],
     training:['Training','Practice critical moves from your games or memorize opening lines.','Training board'],
     library:['Your library','Open your saved analyses without running the engine again.',''],
     dashboard:['Your progress','Track your reviews, practice sessions and local games.',''],
@@ -636,11 +638,11 @@
     if(running&&next!==page){notify('Stop or finish the current analysis first.');return;}
     if(!pageInfo[next])next='home';const pageChanged=next!==page;
     if(page==='analysis'&&next!==page){analysisBoard=lastRender?.[0]||START_FEN;editorSource=analysisBoard;}
-    if(page==='play'&&next!=='play'){pauseClock();stopBot();persistPlay();}
+    if(page==='play'&&next!=='play'){pauseClock();stopBot();persistPlay();}if(page==='online'&&next!=='online')onlineLeave();
     document.body.classList.remove('focus-board');$('board-focus').setAttribute('aria-pressed','false');closeMore();
     page=next;document.body.dataset.page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
     all('.site-tab').forEach(b=>{const active=b.dataset.page===next;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-    $('more-toggle').classList.toggle('active',['dashboard','editor','library','learn','settings'].includes(next));
+    $('more-toggle').classList.toggle('active',['online','dashboard','editor','library','learn','settings'].includes(next));
     for(const name of Object.keys(pageInfo)){show(name+'-panel',name===next);$(name+'-panel').classList.toggle('page-enter',name===next&&pageChanged);}
     text('page-title',pageInfo[next][0]);text('page-description',pageInfo[next][1]);text('board-title',pageInfo[next][2]);
     $('workspace').classList.toggle('library-view',['library','dashboard','learn','settings'].includes(next));
@@ -651,13 +653,13 @@
     if(next==='editor'){loadEditor(editorSource);text('board-hint','Tap a square to place the selected piece.');}
     if(next==='training'){if(task){setFlipped(task.kind==='opening'?task.side==='b':task.originalSide==='b');drawTask();if(task.kind==='puzzle'&&task.finished&&task.original.level!=='daily')show('board-next',true);}else{show('training-task',false);renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');text('board-hint','Select a practice mode to begin.');}updatePuzzleInfo();if(trainingMode==='opening')updateOpeningInfo();}
     if(next==='play'){if(playState){setFlipped(playState.mode==='bot'&&playState.side==='b');resumeClock();drawPlay();maybeBot();}else{renderBoard(START_FEN,null,null,null);text('sub','Choose an opponent');text('board-hint','Start a new game to play.');}}
-    if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
+    if(next==='online')onlineEnter();if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
     if(location.hash!=='#'+next)history.replaceState(null,'','#'+next);if(pageChanged)window.scrollTo?.(0,0);
   }
   all('.site-tab').filter(b=>b.dataset.page).forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
   document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();switchPage('home');});
   all('[data-open-page]').forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.openPage)));
-  window.addEventListener('hashchange',()=>switchPage(location.hash.slice(1)));
+  window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(h.startsWith('online?room='))onlineInvite(h.slice(12));else switchPage(h);});
   listen('clear-input','click',()=>{els.input.value='';showMsg('');});
   listen('file','change',async e=>{const file=e.target.files[0];if(!file)return;if(file.size>2*1024*1024){showMsg('Please choose a single PGN or FEN under 2 MB.');return;}try{els.input.value=await file.text();showMsg('File loaded. Select Analyze game.',true);}catch(err){showMsg('Could not read that file.');}e.target.value='';});
   function materialBalance(fen){const val={p:1,n:3,b:3,r:5,q:9,k:0};let material={w:0,b:0};for(const row of new Chess(fen).board())for(const piece of row)if(piece)material[piece.color]+=val[piece.type];return material.w-material.b;}
@@ -737,7 +739,7 @@
   function applyMoveFilter(){if(!session)return;const filter=$('move-filter').value;all('.mv',els.ml).forEach(b=>{const r=session.res[+b.dataset.ply-1];const dim=filter==='critical'?r.loss<5:filter==='best'?!['best','brilliant','great'].includes(r.key):false;b.classList.toggle('dimmed',dim);});}
   listen('move-filter','change',applyMoveFilter);
   /* ---------- interactive board ---------- */
-  function playableGame(){return page==='analysis'?variation?.game:page==='training'&&!task?.finished?(task?.kind==='opening'&&!((task.phase==='quiz'&&!task.quizAnswered)||task.phase==='final')?null:task?.game):page==='play'&&playState&&!playState.over&&!playState.busy&&(playState.mode==='local'||playState.game.turn()===playState.side)?playState.game:null;}
+  function playableGame(){return page==='online'?onlinePlayableGame():page==='analysis'?variation?.game:page==='training'&&!task?.finished?(task?.kind==='opening'&&!((task.phase==='quiz'&&!task.quizAnswered)||task.phase==='final')?null:task?.game):page==='play'&&playState&&!playState.over&&!playState.busy&&(playState.mode==='local'||playState.game.turn()===playState.side)?playState.game:null;}
   function decorateBoard(){
     if(!els.board)return;const g=playableGame();const interactive=page==='editor'||!!g;
     els.board.classList.toggle('interactive',interactive&&!running);
@@ -758,6 +760,7 @@
     let from=selectedSquare;selectedSquare=null;
     if(page==='analysis'&&variation){try{const m=g.move({from,to:sq,promotion});sound(g.isCheck()?'check':m.captured?'capture':'move');if(uci(m)===variation.pv[variation.index])variation.index++;else{variation.pv=[];variation.index=0;}renderVariation();}catch(e){notify('That move is not legal.');}}
     else if(page==='training')handleTaskMove(from,sq,promotion);
+    else if(page==='online'&&onlinePlayableGame()===g)onlineMove(from,sq,promotion);
     else if(page==='play'&&playableGame()===g){try{if(!beginPlayMove())return;const m=g.move({from,to:sq,promotion});endPlayMove(m.color);sound(g.isCheck()?'check':m.captured?'capture':'move');drawPlay();maybeBot();}catch(e){notify('That move is not legal.');}}
   }
   els.board.addEventListener('click',e=>{let s=e.target.closest('[data-square]');if(s)boardClick(s.dataset.square);});
@@ -1096,7 +1099,7 @@
     text('hub-opening-title',opening[0]);text('hub-opening-moves',line.slice(0,6).map((m,i)=>(i%2===0?(Math.floor(i/2)+1)+'. ':'')+m).join(' '));
     const level=$('bot-level').value;
     text('hub-bot-label','Computer · '+(level==='3200'?'Maximum strength':level+' approximate rating'));
-    const active=!!playState&&!playState.over;show('hub-resume',active);
+    const active=!!playState&&!playState.over;show('hub-resume',active);text('hub-online-title',onlineCred?'Resume online room':'Play a friend online');text('hub-online-sub',onlineCred?'Reconnect to your saved player session.':'Create a private room or join with a code.');
     if(active)text('hub-resume-info',(playState.mode==='bot'?'Computer · '+playState.level:'Local game')+' · '+playState.game.history().length+' half-moves · '+sideName(playState.game.turn())+' to move');
     text('hub-streak',progress.streak);
     const activity=Array.isArray(progress.activity)?progress.activity:[],days=[];
@@ -1127,11 +1130,167 @@
     const selector=b.dataset.hubKind==='review'?'[data-open]':'[data-game]';
     const target=all(selector).find(x=>(b.dataset.hubKind==='review'?x.dataset.open:x.dataset.game)===b.dataset.hubId);if(target)target.click();
   });
+  /* Online play: server-authoritative private rooms, no accounts or messages. */
+  const onlineKey='chessalytic.online-session.v1';
+  const onlineCodeRE=/^[A-HJ-NP-Z2-9]{10}$/;
+  let onlineCred=safeRead(onlineKey,null),onlineState=null,onlineGame=null,onlineBusy=false,onlineConnected=false,onlineExpired=false,onlineTimer=null,onlinePollBusy=false,onlineEpoch=0,onlineReceivedAt=0,onlinePollDelay=1600;
+  if(!onlineCred||typeof onlineCred.token!=='string'||!(/^[0-9a-f]{64}$/.test(onlineCred.token)))onlineCred=null;
+  const recordedOnline=new Set();
+  function onlineStore(){if(onlineCred)safeWrite(onlineKey,onlineCred);else{try{localStorage.removeItem(onlineKey);}catch(e){safeWrite(onlineKey,null);}}}
+  function onlineToken(){const bytes=crypto.getRandomValues(new Uint8Array(32));return Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');}
+  function onlineMessage(msg='',kind='info'){const el=$('online-service-message');text('online-service-message',msg);el.dataset.kind=kind;show('online-service-message',!!msg);}
+  function onlineConnection(label,state){text('online-connection',label);$('online-connection').dataset.state=state;}
+  async function onlineAPI(data){
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
+    try{
+      const r=await fetch('/api/online',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store',signal:controller.signal});let result;
+      try{result=await r.json();}catch(e){return {ok:false,status:r.status,error:'Online server is not available on this deployment.'};}
+      return {...result,status:r.status};
+    }catch(e){return {ok:false,status:0,error:'Connection lost. Check your internet and reconnect.'};}finally{clearTimeout(timeout);}
+  }
+  function onlineClearTimer(){clearTimeout(onlineTimer);onlineTimer=null;}
+  function onlineSchedule(delay){
+    onlineClearTimer();if(page!=='online'||document.hidden||!onlineCred||onlineExpired||onlineState&&['ended','cancelled'].includes(onlineState.status))return;
+    onlineTimer=setTimeout(onlinePoll,delay??(onlineState?.status==='active'?1600:2500));
+  }
+  function onlineRemain(c){const s=onlineState;if(!s)return null;const base=c==='w'?s.whiteMs:s.blackMs;if(base==null)return null;const since=s.status==='active'&&s.turn===c&&s.turnSince!=null?Math.max(0,s.serverNow-s.turnSince)+Math.max(0,performance.now()-onlineReceivedAt):0;return Math.max(0,base-since);}
+  function onlineClocks(){
+    if(page!=='online')return;const s=onlineState,timed=!!s&&s.whiteMs!=null&&['active','ended'].includes(s.status);show('clock-top',timed);show('clock-bottom',timed);if(!timed)return;
+    for(const [id,c]of [['clock-top',flipped?'w':'b'],['clock-bottom',flipped?'b':'w']]){const value=onlineRemain(c);text(id+'-name',sideName(c)+(c===s.side?' · You':' · Friend'));text(id+'-time',clockText(value));$(id).classList.toggle('active',s.status==='active'&&s.turn===c);$(id).classList.toggle('low',value<20000);}
+  }
+  function onlinePlayableGame(){return page==='online'&&onlineConnected&&!onlineBusy&&!onlineExpired&&onlineState?.status==='active'&&onlineState.turn===onlineState.side&&(onlineRemain(onlineState.side)==null||onlineRemain(onlineState.side)>0)?onlineGame:null;}
+  function onlineResultPGN(){if(!onlineGame)return '';const g=new Chess();for(const u of onlineState.moves)moveUci(g,u);g.setHeader('Event','Chessalytic online game');g.setHeader('Result',onlineState.outcome||'*');return g.pgn();}
+  function recordOnlineResult(){
+    const s=onlineState;if(s?.status!=='ended'||!onlineGame)return;
+    const id='online-'+s.code,list=playHistory();if(list.some(x=>x.id===id)||recordedOnline.has(id))return;recordedOnline.add(id);
+    list.unshift({id,date:Date.now(),label:'Online · '+s.control,result:s.result,outcome:s.outcome,pgn:onlineResultPGN()});
+    safeWrite(historyKey,list.slice(0,50));progress.games++;activity('Online game · '+s.result);
+  }
+  function onlineApply(room){
+    if(!room||!onlineCodeRE.test(room.code)||!['w','b'].includes(room.side)||!Array.isArray(room.moves)||!Number.isInteger(room.version))return false;
+    if(onlineState?.code===room.code&&(onlineState.version>room.version||onlineState.version===room.version&&onlineState.serverNow>room.serverNow))return true;
+    const prior=onlineState,newRoom=!prior||prior.code!==room.code,moved=newRoom||prior.moves.join(' ')!==room.moves.join(' ');
+    if(moved){try{const game=new Chess();for(const u of room.moves)moveUci(game,u);onlineGame=game;}catch(e){onlineMessage('The game could not be synchronized. Reconnect.','error');onlineConnected=false;return false;}selectedSquare=null;}
+    onlineState=room;onlineReceivedAt=performance.now();onlineConnected=true;onlineExpired=false;onlinePollDelay=1600;
+    if(onlineCred&&(!onlineCred.ready||onlineCred.code!==room.code)){onlineCred.code=room.code;onlineCred.ready=true;onlineStore();}
+    if(newRoom&&page==='online')setFlipped(room.side==='b');
+    if(moved&&!newRoom&&page==='online'&&room.moves.length>prior.moves.length){const last=onlineGame.history({verbose:true}).at(-1);sound(onlineGame.isCheck()?'check':last?.captured?'capture':'move');}
+    recordOnlineResult();
+    if(page==='online'){onlineRender(moved||newRoom);if(room.status==='active'&&prior?.status!=='active')selectTools('Game');}
+    return true;
+  }
+  function onlineRender(forceBoard=false){
+    const cred=onlineCred,s=onlineState,hasRoom=!!cred,active=s?.status==='active',done=s?.status==='ended',waiting=s?.status==='waiting',cancelled=s?.status==='cancelled';
+    show('online-setup',!hasRoom);show('online-room',hasRoom);show('online-game',!!(active||done));$('online-create').disabled=onlineBusy;$('online-join').disabled=onlineBusy;
+    if(hasRoom){
+      text('online-room-code',s?.code||cred.code||'Connecting…');text('online-room-color',s?'You · '+sideName(s.side):'Player session saved');text('online-room-time',s?(s.control==='0+0'?'Untimed':s.control):'Awaiting server');
+      text('online-room-status',onlineExpired?'This room is unavailable. Close it to create or join another.':waiting?'Waiting for your invited player. Your clock has not started.':active?'Both seats are occupied. The game clock continues while away.':done?s.result:cancelled?'The room was cancelled.':'Connecting to your saved room…');
+      $('online-copy-code').disabled=!cred.code;$('online-copy-link').disabled=!cred.code;$('online-reconnect').disabled=onlineBusy;
+      show('online-cancel',!!(waiting&&s.isHost));$('online-cancel').disabled=onlineBusy||!onlineConnected;
+      show('online-forget',!!(done||cancelled||onlineExpired||!s||!onlineConnected));$('online-forget').disabled=onlineBusy;
+      show('online-view-game',!!(active||done));
+    }
+    if(active||done){
+      text('online-your-side','You · '+sideName(s.side));
+      const mine=active&&s.turn===s.side,status=done?s.result:!onlineConnected?'Connection interrupted — reconnecting':onlineBusy?'Synchronizing move…':mine?'Your turn'+(onlineGame?.isCheck()?' · Check':''):'Waiting for '+sideName(s.turn);
+      if($('online-turn').textContent!==status)text('online-turn',status);$('online-turn').dataset.state=done?'done':mine&&onlineConnected?'mine':'other';
+      const movesText=onlineGame?.history().map((m,i)=>(i%2===0?Math.floor(i/2)+1+'. ':'')+m).join(' ')||'No moves yet';if($('online-moves').textContent!==movesText)text('online-moves',movesText);
+      const theirs=active&&s.drawOffer&&s.drawOffer!==s.side;show('online-draw-panel',!!theirs);if(theirs)text('online-draw-message','Your friend offered a draw.');
+      $('online-offer-draw').disabled=!active||onlineBusy||!onlineConnected||!!s.drawOffer;$('online-offer-draw').textContent=s.drawOffer===s.side?'Draw offered':'Offer draw';
+      for(const id of ['online-resign','online-accept-draw','online-decline-draw'])$(id).disabled=!active||onlineBusy||!onlineConnected;
+      $('online-export').disabled=!done;$('online-review').disabled=!done;show('online-finish',!!done);
+    }
+    if(page==='online'){
+      const fen=onlineGame?.fen()||START_FEN;
+      if(forceBoard||lastRenderPage!=='online'||lastRender?.[0]!==fen){const h=onlineGame?.history({verbose:true})||[];renderBoard(fen,h.at(-1)||null,null,null,h.slice(-2));}
+      if(active||done){const v=$('online-turn').textContent;if($('sub').textContent!==v)text('sub',v);}else text('sub',waiting?'Waiting for a friend':cancelled?'Room cancelled':hasRoom?'Connecting to room':'Create or join a private room');
+      text('board-hint',active?'Tap a piece on your turn. Online clocks do not pause.':'Use the Room tab to create or join an online game.');
+      onlineClocks();decorateBoard();
+    }
+  }
+  function onlineHandleResult(res,action){
+    if(res.room){onlineConnected=true;if(!onlineApply(res.room)){onlineConnected=false;onlineConnection('Sync error','offline');return false;}}
+    if(res.ok){onlineConnected=true;onlineConnection('Connected','connected');onlineMessage('');return true;}
+    if(res.status===403||res.status===410){onlineExpired=true;onlineConnection('Unavailable','offline');onlineMessage(res.error,'error');}
+    else if(!res.status||res.status>=500){onlineConnected=false;onlineConnection('Disconnected','offline');onlineMessage(res.error,'error');onlinePollDelay=Math.min(12000,onlinePollDelay*2);}
+    else{onlineConnection(onlineConnected?'Connected':'Not joined',onlineConnected?'connected':'connecting');onlineMessage(res.error||'Unable to complete the request.','error');}
+    if(page==='online')onlineRender();
+    return false;
+  }
+  async function onlineHealth(){
+    const epoch=onlineEpoch;onlineConnection('Connecting','connecting');const res=await onlineAPI({action:'health'});if(epoch!==onlineEpoch||onlineCred||page!=='online')return;
+    if(res.ok){onlineConnected=true;onlineConnection('Ready','connected');onlineMessage('');}else{onlineConnected=false;onlineConnection('Unavailable','offline');onlineMessage(res.error,'error');}
+    onlineRender();
+  }
+  async function onlineDo(action,extra={}){
+    if(onlineBusy||!onlineCred)return false;
+    const epoch=onlineEpoch,cred=onlineCred;onlineBusy=true;onlineClearTimer();onlineRender();
+    const res=await onlineAPI({action,token:cred.token,code:cred.code,version:onlineState?.version,...extra});
+    if(epoch!==onlineEpoch)return false;
+    onlineBusy=false;const ok=onlineHandleResult(res,action);if(page==='online')onlineRender();
+    if(!ok&&!cred.ready&&res.status>=400&&res.status<500&&!res.room){
+      // An explicit rejected create/join never occupied a seat. Allow trying another code.
+      onlineCred=null;onlineState=null;onlineGame=null;onlineExpired=false;onlineStore();if(page==='online')onlineRender(true);
+    }
+    onlineSchedule(onlineConnected?undefined:onlinePollDelay);return ok;
+  }
+  async function onlinePoll(){
+    if(page!=='online'||document.hidden||onlineExpired||!onlineCred)return;
+    if(onlineBusy||onlinePollBusy){onlineSchedule(500);return;}
+    if(!onlineCred.ready){await onlineReconnect();return;}
+    const epoch=onlineEpoch,cred=onlineCred;onlinePollBusy=true;
+    const res=await onlineAPI({action:'state',token:cred.token,code:cred.code});
+    if(epoch!==onlineEpoch)return;onlinePollBusy=false;
+    // A slower poll must not replace a newer action response.
+    if(res.ok&&res.room&&onlineState&&res.room.version<onlineState.version){onlineSchedule();return;}
+    if(!onlineBusy){onlineHandleResult(res,'state');if(page==='online')onlineRender();}
+    onlineSchedule(onlineConnected?undefined:onlinePollDelay);
+  }
+  function onlineReconnect(){
+    if(!onlineCred){onlineHealth();return;}
+    onlineExpired=false;onlineConnection('Connecting','connecting');const c=onlineCred;
+    if(c.ready)return onlineDo('state');
+    if(c.action==='create')return onlineDo('create',{control:c.control,side:c.side});
+    return onlineDo('join');
+  }
+  function onlineEnter(){
+    if(onlineState)setFlipped(onlineState.side==='b');else setFlipped(false);
+    onlineRender(true);if(onlineCred){if(onlineExpired)onlineConnection('Unavailable','offline');else onlineReconnect();}else onlineHealth();
+  }
+  function onlineLeave(){onlineClearTimer();}
+  function onlineStart(action,code=null){
+    if(onlineCred){notify('Close the existing room first.');return;}
+    let token;try{token=onlineToken();}catch(e){onlineMessage('This browser cannot create a secure online session. Use HTTPS.','error');return;}
+    onlineEpoch++;onlineCred={action,token,code,ready:false,control:$('online-control').value,side:$('online-side').value};onlineState=null;onlineGame=null;onlineExpired=false;onlineConnected=false;onlineStore();onlineMessage('');onlineConnection('Connecting','connecting');onlineReconnect();
+  }
+  function normalizeRoomCode(input){let c=input.trim();try{if(c.includes('#'))c=new URL(c,location.origin).hash.replace(/^#online\?room=/i,'');}catch(e){}return c.toUpperCase().replace(/[\s-]/g,'');}
+  function onlineInvite(code){switchPage('online');if(page!=='online')return;const c=normalizeRoomCode(code);if(onlineCodeRE.test(c)){$('online-code').value=c;if(onlineCred&&onlineCred.code!==c)onlineMessage('You have a saved room. Close it before joining this invitation.');}else onlineMessage('That invite code is invalid.','error');}
+  function onlineForget(){
+    if(onlineState?.status==='active'&&!confirm('Forget this room on this device? The game and clock continue, and you may not be able to reconnect.'))return;
+    if(onlineCred&&!onlineCred.ready&&!confirm('Close this saved connection attempt?'))return;
+    onlineClearTimer();onlineEpoch++;onlineCred=null;onlineState=null;onlineGame=null;onlineExpired=false;onlineBusy=false;onlinePollBusy=false;onlineConnected=false;onlineStore();selectedSquare=null;onlineMessage('');onlineRender(true);selectTools('Room');onlineHealth();
+  }
+  async function onlineMove(from,to,promotion){if(!onlinePlayableGame())return;selectedSquare=null;await onlineDo('move',{from,to,promotion:promotion||null});}
+  listen('online-create','click',()=>onlineStart('create'));
+  listen('online-join','click',()=>{const c=normalizeRoomCode($('online-code').value);if(!onlineCodeRE.test(c)){onlineMessage('Enter the 10-character code from your friend.','error');return;}onlineStart('join',c);});
+  listen('online-code','keydown',e=>{if(e.key==='Enter')$('online-join').click();});
+  listen('online-copy-code','click',()=>{if(onlineCred?.code)copy(onlineCred.code);});
+  listen('online-copy-link','click',()=>{if(onlineCred?.code)copy(location.origin+location.pathname+'#online?room='+encodeURIComponent(onlineCred.code));});
+  listen('online-reconnect','click',onlineReconnect);listen('online-cancel','click',()=>onlineDo('cancel'));
+  listen('online-forget','click',onlineForget);listen('online-view-game','click',()=>selectTools('Game'));listen('online-finish','click',onlineForget);
+  listen('online-resign','click',()=>{if(onlineState?.status==='active'&&confirm('Resign this online game?'))onlineDo('resign');});
+  listen('online-offer-draw','click',()=>onlineDo('offer_draw'));
+  listen('online-accept-draw','click',()=>onlineDo('accept_draw'));listen('online-decline-draw','click',()=>onlineDo('decline_draw'));
+  listen('online-export','click',()=>{if(onlineState?.status==='ended')download('chessalytic-online-'+onlineState.code+'.pgn',onlineResultPGN());});
+  listen('online-review','click',()=>{if(onlineState?.status==='ended'){const pgn=onlineResultPGN();switchPage('analysis');if(page==='analysis'){els.input.value=pgn;setImportOpen(true);selectTools('Import');showMsg('Online game loaded. Select Analyze game.',true);}}});
+  setInterval(()=>{if(page==='online'){onlineClocks();if(onlinePlayableGame()===null&&selectedSquare){selectedSquare=null;decorateBoard();}}},200);
+  document.addEventListener('visibilitychange',()=>{if(page!=='online')return;if(document.hidden)onlineLeave();else onlineReconnect();});
+  listen('flip','click',()=>{if(page==='online')onlineClocks();});
   applyPrefs();els.depth.value=String(prefs.depth);updateStats();restorePlay();
   /* Replace initial render with the complete workspace. */
   buildPalette();
   renderBoard(START_FEN,null,null,null);setBar(50);text('eval-text','–');updateBoardControls();
   const initialHash=location.hash.slice(1);
-  if(initialHash.startsWith('analysis?fen=')){try{const fen=decodeURIComponent(initialHash.slice(13));assertPosition(fen);switchPage('analysis');els.input.value=fen;draftFen=fen;renderBoard(fen,null,null,null);text('sub','Shared position');showMsg('Shared position loaded. Select Analyze game.',true);}catch(e){switchPage('analysis');showMsg('Shared position is invalid.');}}else switchPage(initialHash||'home');
+  if(initialHash.startsWith('analysis?fen=')){try{const fen=decodeURIComponent(initialHash.slice(13));assertPosition(fen);switchPage('analysis');els.input.value=fen;draftFen=fen;renderBoard(fen,null,null,null);text('sub','Shared position');showMsg('Shared position loaded. Select Analyze game.',true);}catch(e){switchPage('analysis');showMsg('Shared position is invalid.');}}else if(initialHash.startsWith('online?room='))onlineInvite(initialHash.slice(12));else switchPage(initialHash||'home');
 
 })();
