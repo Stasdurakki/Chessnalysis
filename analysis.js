@@ -73,8 +73,9 @@
       '<polygon points="' + x2 + ',' + y2 + ' ' + (bx + px * 0.24) + ',' + (by + py * 0.24) + ' ' + (bx - px * 0.24) + ',' + (by - py * 0.24) + '" fill="var(--arrow)"/></svg>';
   }
 
-  var flipped = false, lastRender = null, lastBar = 50;
-  function renderBoard(fen, last, rating, arrow) {
+  var flipped = false, lastRender = null, lastBar = 50, lastRenderFlipped=false,lastRenderPage=null;
+  function renderBoard(fen, last, rating, arrow, recent=null) {
+    const previous=lastRender,animate=previous&&previous[0]!==fen&&lastRenderFlipped===flipped&&lastRenderPage===page;lastRenderFlipped=flipped;lastRenderPage=page;
     lastRender = [fen, last, rating, arrow];
     var ch = new Chess(fen), b = ch.board(), h = '';
     for (var rr = 0; rr < 8; rr++) {
@@ -93,6 +94,14 @@
     if (arrow) h += arrowSvg(arrow);
     els.board.innerHTML = h;
     decorateBoard();
+    if(animate)animateBoardPieces(previous,fen,recent||[last]);
+  }
+  function animateBoardPieces(previous,fen,moves){
+    if(!prefs.motion||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
+    const start=moves.findIndex(m=>m?.before===previous[0]);let sequence=start>=0?moves.slice(start).filter(Boolean):[];
+    if(!sequence.length&&previous[1]?.before===fen){const m=previous[1];sequence=[{...m,from:m.to,to:m.from}];}
+    if(!sequence.length)return;const g=new Chess(fen);
+    sequence.forEach((m,i)=>{const piece=g.get(m.to);if(!piece||piece.color!==m.color)return;const dest=els.board.querySelector('[data-square="'+m.to+'"]'),el=dest?.querySelector('.pc');if(!el?.animate)return;const sign=flipped?-1:1,dx=(FILES.indexOf(m.from[0])-FILES.indexOf(m.to[0]))*100*sign,dy=(Number(m.to[1])-Number(m.from[1]))*100*sign;dest.classList.add('piece-in-flight');try{const a=el.animate([{transform:'translate('+dx+'%,'+dy+'%)'},{transform:'translate(0,0)'}],{duration:210,delay:i*110,easing:'cubic-bezier(.2,.75,.25,1)',fill:'both'});a.onfinish=()=>dest.classList.remove('piece-in-flight');a.oncancel=()=>dest.classList.remove('piece-in-flight');}catch(e){dest.classList.remove('piece-in-flight');}});
   }
 
   function setBar(whiteWinPct) { lastBar = whiteWinPct; els.evalfill.style.height = clamp(whiteWinPct, 2, 98) + '%'; }
@@ -556,22 +565,22 @@
   function safeRead(key, fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch(e){return fallback;}}
   function safeWrite(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch(e){return false;}}
   const prefKey='chessalytic.preferences.v2', progressKey='chessalytic.progress.v2', historyKey='chessalytic.play-history.v2', activeKey='chessalytic.active-game.v2';
-  const defaultPrefs={board:'slate',accent:'gold',legal:true,volume:65,depth:14};
+  const defaultPrefs={board:'slate',accent:'gold',legal:true,volume:65,depth:14,motion:true};
   let prefs={...defaultPrefs,...safeRead(prefKey,{})};
   let progress={analyses:0,positions:0,solved:0,assisted:0,attempts:0,streak:0,best:0,openings:0,games:0,daily:null,activity:[],...safeRead(progressKey,{})};
   function saveProgress(){safeWrite(progressKey,progress);updateStats();}
   function activity(label){progress.activity=[{label,date:Date.now()},...(Array.isArray(progress.activity)?progress.activity:[])].slice(0,30);saveProgress();}
   function updateStats(){text('home-analyses',progress.analyses);text('home-puzzles',progress.solved);text('home-games',progress.games);text('train-streak',progress.streak);text('train-solved',progress.solved);text('train-best',progress.best);}
   function renderDashboard(){const stats=[['Game reviews',progress.analyses],['Position reviews',progress.positions],['Unaided puzzles',progress.solved],['Solved with help/retries',progress.assisted],['Puzzle attempts',progress.attempts],['Best streak',progress.best],['Opening lines completed',progress.openings],['Games finished',progress.games],['Saved reviews',getSaved().length]];$('dashboard-stats').innerHTML=stats.map(([label,v])=>'<div class="stat-item"><small>'+esc(label)+'</small><strong>'+esc(v)+'</strong></div>').join('');$('activity-list').innerHTML=progress.activity.length?progress.activity.map(a=>'<div class="activity-row"><strong>'+esc(a.label)+'</strong><small>'+esc(new Date(a.date).toLocaleDateString())+'</small></div>').join(''):'<p class="empty-text">Your completed games, puzzles and reviews will appear here.</p>';}
-  function applyPrefs(){let root=document.documentElement;root.dataset.board=prefs.board;root.dataset.accent=prefs.accent;root.dataset.legal=prefs.legal?'on':'off';safeWrite(prefKey,prefs);}
-  function renderSettings(){$('setting-theme').value=document.documentElement.dataset.theme;$('setting-board').value=prefs.board;$('setting-accent').value=prefs.accent;$('setting-legal').checked=prefs.legal;$('setting-sound').checked=soundEnabled;$('setting-volume').value=prefs.volume;$('setting-depth').value=String(prefs.depth);}
+  function applyPrefs(){let root=document.documentElement;root.dataset.board=prefs.board;root.dataset.accent=prefs.accent;root.dataset.legal=prefs.legal?'on':'off';root.dataset.motion=prefs.motion?'on':'off';safeWrite(prefKey,prefs);}
+  function renderSettings(){$('setting-theme').value=document.documentElement.dataset.theme;$('setting-board').value=prefs.board;$('setting-accent').value=prefs.accent;$('setting-legal').checked=prefs.legal;$('setting-motion').checked=prefs.motion;$('setting-sound').checked=soundEnabled;$('setting-volume').value=prefs.volume;$('setting-depth').value=String(prefs.depth);}
   let soundEnabled=safeRead('chessalytic.sound',true), audioCtx=null, feedback=null;
   function updateSound(){text('sound',soundEnabled?'♪':'♪̸');$('sound').setAttribute('aria-pressed',String(soundEnabled));$('sound').title=soundEnabled?'Mute sounds':'Enable sounds';}
   function sound(kind='move'){if(!soundEnabled||!prefs.volume)return;try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=audioCtx||new AC();if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});const t=audioCtx.currentTime;const notes=kind==='correct'?[523,784]:kind==='wrong'?[220,165]:kind==='capture'?[160,110]:kind==='check'?[440,660]:[290];notes.forEach((f,i)=>{const o=audioCtx.createOscillator(),g=audioCtx.createGain(),start=t+i*.09;o.type=kind==='move'||kind==='capture'?'triangle':'sine';o.frequency.setValueAtTime(f,start);g.gain.setValueAtTime(.0001,start);g.gain.exponentialRampToValueAtTime(Math.max(.0001,.13*prefs.volume/100),start+.008);g.gain.exponentialRampToValueAtTime(.0001,start+.12);o.connect(g);g.connect(audioCtx.destination);o.start(start);o.stop(start+.13);});}catch(e){}}
   updateSound();listen('sound','click',()=>{soundEnabled=!soundEnabled;safeWrite('chessalytic.sound',soundEnabled);updateSound();if(soundEnabled)sound();});
   function clearBoardFeedback(){feedback=null;show('board-feedback',false);show('board-next',false);}
   function boardFeedback(kind,message,from,to){feedback={kind,from,to};const el=$('board-feedback');el.dataset.kind=kind;text('board-feedback',message);show('board-feedback',true);decorateBoard();}
-  listen('board-next','click',()=>$('next-task').click());
+  listen('board-next','click',()=>{if(task?.kind==='opening')coachNext();else $('next-task').click();});
   function currentFen(){return lastRender?.[0]||START_FEN;}
   function baseFen(){return session?session.fens[ply]:positionSession?positionSession.fen:draftFen;}
   function getWhiteScore(fen,E){return fen.split(' ')[1]==='w'?E.score:neg(E.score);}
@@ -632,7 +641,7 @@
     page=next;document.body.dataset.page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
     all('.site-tab').forEach(b=>{const active=b.dataset.page===next;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     $('more-toggle').classList.toggle('active',['dashboard','editor','library','learn','settings'].includes(next));
-    for(const name of Object.keys(pageInfo))show(name+'-panel',name===next);
+    for(const name of Object.keys(pageInfo)){show(name+'-panel',name===next);$(name+'-panel').classList.toggle('page-enter',name===next&&pageChanged);}
     text('page-title',pageInfo[next][0]);text('page-description',pageInfo[next][1]);text('board-title',pageInfo[next][2]);
     $('workspace').classList.toggle('library-view',['library','dashboard','learn','settings'].includes(next));
     all('.analysis-only').forEach(el=>el.hidden=next!=='analysis'||!session);
@@ -640,7 +649,7 @@
     show('clock-top',false);show('clock-bottom',false);show('nav',next==='analysis'&&!!session);show('status',next==='analysis'&&!!session);
     if(next==='analysis'){if(session){goTo(ply);show('nav',true);show('status',true);}else if(positionSession)restoreFen();else{renderBoard(draftFen,null,null,null);setBar(50);text('eval-text','–');text('sub',draftFen===START_FEN?'Starting position':'Shared position');text('board-hint','Import a game to begin reviewing moves.');}updateBoardControls();}
     if(next==='editor'){loadEditor(editorSource);text('board-hint','Tap a square to place the selected piece.');}
-    if(next==='training'){if(task){setFlipped(task.kind==='opening'?task.side==='b':task.originalSide==='b');drawTask();if(task.kind==='puzzle'&&task.finished&&task.original.level!=='daily')show('board-next',true);}else{show('training-task',false);renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');text('board-hint','Select a practice mode to begin.');}updatePuzzleInfo();}
+    if(next==='training'){if(task){setFlipped(task.kind==='opening'?task.side==='b':task.originalSide==='b');drawTask();if(task.kind==='puzzle'&&task.finished&&task.original.level!=='daily')show('board-next',true);}else{show('training-task',false);renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');text('board-hint','Select a practice mode to begin.');}updatePuzzleInfo();if(trainingMode==='opening')updateOpeningInfo();}
     if(next==='play'){if(playState){setFlipped(playState.mode==='bot'&&playState.side==='b');resumeClock();drawPlay();maybeBot();}else{renderBoard(START_FEN,null,null,null);text('sub','Choose an opponent');text('board-hint','Start a new game to play.');}}
     if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
     if(location.hash!=='#'+next)history.replaceState(null,'','#'+next);if(pageChanged)window.scrollTo?.(0,0);
@@ -728,12 +737,12 @@
   function applyMoveFilter(){if(!session)return;const filter=$('move-filter').value;all('.mv',els.ml).forEach(b=>{const r=session.res[+b.dataset.ply-1];const dim=filter==='critical'?r.loss<5:filter==='best'?!['best','brilliant','great'].includes(r.key):false;b.classList.toggle('dimmed',dim);});}
   listen('move-filter','change',applyMoveFilter);
   /* ---------- interactive board ---------- */
-  function playableGame(){return page==='analysis'?variation?.game:page==='training'&&!task?.finished?task?.game:page==='play'&&playState&&!playState.over&&!playState.busy&&(playState.mode==='local'||playState.game.turn()===playState.side)?playState.game:null;}
+  function playableGame(){return page==='analysis'?variation?.game:page==='training'&&!task?.finished?(task?.kind==='opening'&&!((task.phase==='quiz'&&!task.quizAnswered)||task.phase==='final')?null:task?.game):page==='play'&&playState&&!playState.over&&!playState.busy&&(playState.mode==='local'||playState.game.turn()===playState.side)?playState.game:null;}
   function decorateBoard(){
     if(!els.board)return;const g=playableGame();const interactive=page==='editor'||!!g;
     els.board.classList.toggle('interactive',interactive&&!running);
     let legal=[];if(g&&selectedSquare)try{legal=g.moves({square:selectedSquare,verbose:true}).map(m=>m.to);}catch(e){}
-    all('.sq',els.board).forEach(s=>{const sq=s.dataset.square;s.classList.toggle('task-correct',page==='training'&&feedback?.kind==='correct'&&(sq===feedback.from||sq===feedback.to));s.classList.toggle('task-wrong',page==='training'&&feedback?.kind==='wrong'&&(sq===feedback.from||sq===feedback.to));s.classList.toggle('task-target',page==='training'&&feedback?.to===sq);s.classList.toggle('selected',sq===selectedSquare);s.classList.toggle('legal',legal.includes(sq));s.tabIndex=interactive&&!running?0:-1;});
+    all('.sq',els.board).forEach(s=>{const sq=s.dataset.square;s.classList.toggle('task-correct',page==='training'&&feedback?.kind==='correct'&&(sq===feedback.from||sq===feedback.to));s.classList.toggle('task-wrong',page==='training'&&feedback?.kind==='wrong'&&(sq===feedback.from||sq===feedback.to));const target=page==='training'&&feedback?.to===sq;s.classList.toggle('task-target',target);let mark=s.querySelector('.feedback-mark');if(target){if(!mark){mark=document.createElement('span');mark.setAttribute('aria-hidden','true');mark.className='feedback-mark';mark.append(document.createElement('i'));s.append(mark);}mark.classList.toggle('wrong',feedback.kind==='wrong');mark.classList.toggle('correct',feedback.kind==='correct');}else if(mark)mark.remove();s.classList.toggle('selected',sq===selectedSquare);s.classList.toggle('legal',legal.includes(sq));s.tabIndex=interactive&&!running?0:-1;});
   }
   function promoChoice(){return new Promise(resolve=>{let d=$('promotion-dialog');if(!d.showModal){resolve('q');return;}d.returnValue='cancel';d.addEventListener('close',()=>resolve('qrbn'.includes(d.returnValue)&&d.returnValue.length===1?d.returnValue:null),{once:true});d.showModal();});}
   async function boardClick(sq){
@@ -744,7 +753,7 @@
     if(piece?.color===g.turn()){if(page==='training'&&feedback?.kind==='wrong')clearBoardFeedback();selectedSquare=sq;decorateBoard();return;}
     if(!selectedSquare)return;
     let possible=g.moves({square:selectedSquare,verbose:true}).filter(m=>m.to===sq);
-    if(!possible.length){if(page==='training'){if(task?.kind==='puzzle'){task.errors++;if(task.original.level!=='daily'||progress.daily!==dateKey()){progress.streak=0;saveProgress();}}boardFeedback('wrong','Illegal move — try another square.',selectedSquare,sq);sound('wrong');}else notify('That move is not legal.');return;}
+    if(!possible.length){if(page==='training'){if(task?.kind==='puzzle'){task.errors++;if(task.original.level!=='daily'||progress.daily!==dateKey()){progress.streak=0;saveProgress();}}else if(task?.kind==='opening'){coachMistake();coachSync();}boardFeedback('wrong','Illegal move — try another square.',selectedSquare,sq);sound('wrong');}else notify('That move is not legal.');return;}
     let promotion=possible[0].promotion?await promoChoice():undefined;if(possible[0].promotion&&!promotion)return;
     let from=selectedSquare;selectedSquare=null;
     if(page==='analysis'&&variation){try{const m=g.move({from,to:sq,promotion});sound(g.isCheck()?'check':m.captured?'capture':'move');if(uci(m)===variation.pv[variation.index])variation.index++;else{variation.pv=[];variation.index=0;}renderVariation();}catch(e){notify('That move is not legal.');}}
@@ -782,27 +791,37 @@
   listen('editor-analyze','click',()=>{const fen=editorFen();try{assertPosition(fen);}catch(e){editorError(e.message);return;}switchPage('analysis');els.input.value=fen;onAnalyze();});
   /* ---------- training ---------- */
   const openingLines=[
-    ['Italian Game · Giuoco Piano','e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4'],
-    ['Ruy Lopez · Morphy Defense','e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7'],
-    ['Sicilian · Open Sicilian','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6'],
-    ['Caro-Kann · Advance','e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5'],
-    ['Queen’s Gambit · Declined','d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O'],
-    ['French Defense · Advance','e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6'],
-    ['London System','d4 d5 Bf4 Nf6 e3 e6 Nf3 c5 c3 Nc6'],
-    ['Scandinavian Defense','e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6'],
-    ['Italian · Fried Liver setup','e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7'],
-    ['King’s Indian Defense','d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O'],
-    ['Vienna Game','e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3'],
-    ['Scotch Game','e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nc3'],
-    ['English Opening','c4 e5 Nc3 Nf6 g3 d5 cxd5 Nxd5 Bg2'],
-    ['Pirc Defense','e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O'],
-    ['Caro-Kann · Classical','e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6'],
-    ['Sicilian · Alapin','e4 c5 c3 Nf6 e5 Nd5 d4 cxd4 cxd4'],
-    ['Petrov Defense','e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4'],
-    ['Four Knights','e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5 Bb4 O-O']
+    ['Italian Game · Giuoco Piano','e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4','Develop quickly, control the center, and prepare the central d4 break.'],
+    ['Ruy Lopez · Morphy Defense','e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7','The bishop pressures the knight defending e5; White develops and castles.'],
+    ['Sicilian · Open Sicilian','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6','Black challenges the center from the flank and creates an unbalanced pawn structure.'],
+    ['Caro-Kann · Advance','e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5','White gains space; Black develops the light-squared bishop and challenges the center.'],
+    ['Queen’s Gambit · Declined','d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O','White offers the c-pawn to challenge d5; Black reinforces the center.'],
+    ['French Defense · Advance','e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6','White builds a pawn chain; Black attacks its base with c5 and puts pressure on d4.'],
+    ['London System','d4 d5 Bf4 Nf6 e3 e6 Nf3 c5 c3 Nc6','Develop the dark-squared bishop before e3, then build a solid central setup.'],
+    ['Scandinavian Defense','e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6','Black challenges e4 immediately; White gains a development tempo against the queen.'],
+    ['Italian · Fried Liver setup','e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7','White targets f7 with the bishop and knight. This line depends on Black choosing the indicated replies.'],
+    ['King’s Indian Defense','d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O','Black fianchettoes the bishop and prepares to challenge White’s broad center.'],
+    ['Vienna Gambit','e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3','White uses f4 to challenge e5; this line features a central counterattack by Black.'],
+    ['Scotch Game','e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nc3','White opens the center early and develops pieces into the resulting space.'],
+    ['English Opening','c4 e5 Nc3 Nf6 g3 d5 cxd5 Nxd5 Bg2','White controls central squares from the flank and develops the bishop on the long diagonal.'],
+    ['Pirc Defense','e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O','Black allows a broad center and prepares counterplay with a fianchetto.'],
+    ['Caro-Kann · Classical','e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6','Black exchanges in the center and develops the bishop before closing it in.'],
+    ['Sicilian · Alapin','e4 c5 c3 Nf6 e5 Nd5 d4 cxd4 cxd4','White prepares d4 with c3, aiming for central pawn control.'],
+    ['Petrov Defense','e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4','Black counterattacks e4 with the knight instead of defending e5 immediately.'],
+    ['Four Knights','e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5 Bb4 O-O','Both sides develop their knights early and prepare safe king placement.'],
+    ['King’s Gambit · Accepted','e4 e5 f4 exf4 Nf3 g5 Bc4 g4 O-O gxf3','White offers the f-pawn for open lines and activity. This sharp example is not a guaranteed advantage.'],
+    ['Evans Gambit','e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4','White gives a pawn to gain time against the bishop and build a center.'],
+    ['Danish Gambit · Accepted','e4 e5 d4 exd4 c3 dxc3 Bc4 cxb2 Bxb2','White offers pawns to open diagonals for both bishops and accelerate development.'],
+    ['Smith–Morra Gambit','e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 d6','White offers a central pawn for rapid development and open files.'],
+    ['Scotch Gambit','e4 e5 Nf3 Nc6 d4 exd4 Bc4 Nf6 O-O','White develops the bishop instead of immediately recapturing the pawn.'],
+    ['Queen’s Gambit · Accepted','d4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5','White develops and recovers the c-pawn while Black challenges the center.'],
+    ['Budapest Gambit','d4 Nf6 c4 e5 dxe5 Ng4 Bf4 Nc6 Nf3 Bb4+','Black offers the e-pawn and uses active piece play to attack the advanced pawn.'],
+    ['Benko Gambit','d4 Nf6 c4 c5 d5 b5 cxb5 a6 bxa6 Bxa6','Black offers queenside pawns to gain open files and bishop activity.'],
+    ['Blackmar–Diemer Gambit','d4 d5 e4 dxe4 Nc3 Nf6 f3 exf3 Nxf3','White offers a pawn to speed development and open the f-file.'],
+    ['Albin Countergambit','d4 d5 c4 e5 dxe5 d4 Nf3 Nc6 g3 Be6','Black counters the Queen’s Gambit by advancing a central pawn and seeking activity.']
   ];
   $('opening-select').innerHTML=openingLines.map((l,i)=>'<option value="'+i+'">'+esc(l[0])+'</option>').join('');
-  function setTrainingMode(mode){clearBoardFeedback();trainingMode=mode;task=null;selectedSquare=null;show('training-task',false);show('puzzle-options',mode==='puzzle');show('opening-options',mode==='opening');$('mode-puzzle').classList.toggle('active',mode==='puzzle');$('mode-opening').classList.toggle('active',mode==='opening');renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');updatePuzzleInfo();}
+  function setTrainingMode(mode){clearBoardFeedback();trainingMode=mode;task=null;selectedSquare=null;show('training-task',false);show('puzzle-options',mode==='puzzle');show('opening-options',mode==='opening');$('mode-puzzle').classList.toggle('active',mode==='puzzle');$('mode-opening').classList.toggle('active',mode==='opening');renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');updatePuzzleInfo();if(mode==='opening')updateOpeningInfo();}
   listen('mode-puzzle','click',()=>setTrainingMode('puzzle'));listen('mode-opening','click',()=>setTrainingMode('opening'));
   const builtInFens=[
     '6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1',
@@ -821,16 +840,162 @@
   function startPuzzles(){if(task?.kind==='puzzle'&&!task.finished)recordPuzzle(false);puzzles=[];puzzleIndex=0;solvedPuzzles=0;loadPuzzle();}
   function loadPuzzle(retry=false){clearBoardFeedback();let p=retry?task?.original:randomPuzzle();if(!p){notify('No puzzles available for that mode.');return;}if(!retry&&p.level!=='daily'){for(let i=0;i<15&&puzzles.some(x=>x.fen===p.fen);i++)p=randomPuzzle();puzzles.push(p);if(puzzles.length>150)puzzles.shift();}task={kind:'puzzle',game:new Chess(p.fen),fen:p.fen,expected:p.expected,answers:p.answers||[p.expected],roots:p.roots,original:p,originalSide:p.fen.split(' ')[1],finished:false,assisted:false,errors:0,recorded:false};selectedSquare=null;setFlipped(task.originalSide==='b');show('training-task',true);show('next-task',false);show('skip-task',p.level!=='daily');text('task-title',p.level==='daily'?'Daily · '+p.label:p.label);text('task-progress',p.level==='daily'?dateKey():'Puzzle '+(puzzleIndex+1));text('task-instruction',sideName(task.game.turn())+' to move · '+p.label);text('task-feedback','Select a piece and make your move.');drawTask();selectTools('Practice');}
   function recordPuzzle(solved){if(!task||task.recorded)return;task.recorded=true;if(task.original.level==='daily'&&progress.daily===dateKey())return;progress.attempts++;if(solved){if(task.assisted||task.errors){progress.assisted++;progress.streak=0;}else{progress.solved++;progress.streak++;progress.best=Math.max(progress.best,progress.streak);}if(task.original.level==='daily')progress.daily=dateKey();activity('Puzzle solved · '+task.original.label);}else{progress.streak=0;saveProgress();}}
-  function startOpening(){clearBoardFeedback();show('skip-task',false);const l=openingLines[+$('opening-select').value],side=$('opening-side').value;const g=new Chess(),moves=[];try{for(const san of l[1].split(' '))moves.push(uci(g.move(san)));}catch(e){notify('This opening line is unavailable.');return;}task={kind:'opening',game:new Chess(),moves,side,index:0,finished:false,name:l[0]};selectedSquare=null;setFlipped(side==='b');show('training-task',true);show('next-task',false);text('task-title',l[0]);text('task-instruction','Reproduce the selected line as '+sideName(side)+'. Other legal moves may also be good.');text('task-feedback','Find the next move in the repertoire.');advanceOpening();selectTools('Practice');}
-  function advanceOpening(){while(task.index<task.moves.length&&task.game.turn()!==task.side){moveUci(task.game,task.moves[task.index++]);}if(task.index===task.moves.length){task.finished=true;if(!task.recorded){task.recorded=true;progress.openings++;activity('Opening practiced · '+task.name);}text('task-feedback','Opening complete! Restart to practice again.');}text('task-progress',task.index+' / '+task.moves.length);drawTask();}
+  /* Opening course: self-assessment, guided moves, shuffled recall, full replay. */
+  function updateOpeningInfo(){
+    const l=openingLines[+$('opening-select').value];if(!l)return;
+    const side=$('opening-side').value,key=l[0]+'|'+side,record=progress.openingRecords?.[key];
+    text('opening-info',l[2]+(record?' · '+(record.clean?'Completed unaided':'Previously completed'):''));
+  }
+  function openingAt(t,index){const g=new Chess();for(let i=0;i<index;i++)moveUci(g,t.moves[i]);return g;}
+  function openingStageProgress(t){
+    if(t.phase==='choice')return 0;
+    if(t.phase==='lesson')return Math.round(30*t.index/t.moves.length);
+    if(t.phase==='quiz')return 30+Math.round(35*(t.quizAt+(t.quizAnswered?1:0))/t.quizQueue.length);
+    if(t.phase==='final')return 65+Math.round(35*t.finalCorrect/t.ownMoves);
+    return 100;
+  }
+  function openingMoveLabel(t,i){return Math.floor(i/2)+1+(i%2?'… ':'. ')+t.sans[i];}
+  const openingKeyIdeas={
+    'Italian Game · Giuoco Piano':{4:'White develops the bishop to c4, where it eyes the f7 pawn.',6:'White plays c3 to support a future d4 pawn break.',8:'White challenges the central e5 pawn with d4.'},
+    'Ruy Lopez · Morphy Defense':{4:'White places the bishop on b5, pressuring the c6 knight that protects e5.',5:'Black plays a6, asking the bishop to retreat or exchange.'},
+    'Sicilian · Open Sicilian':{1:'Black plays c5, attacking d4 from the flank instead of matching White’s e-pawn.',4:'White plays d4 to open the center.',9:'Black plays a6 to discourage a knight on b5 and prepare potential queenside expansion.'},
+    'Caro-Kann · Advance':{1:'Black plays c6 to support an advance to d5.',4:'White advances e5, gaining kingside space.',5:'Black develops the bishop outside the pawn chain before e6.',9:'Black challenges White’s center with c5.'},
+    'Queen’s Gambit · Declined':{2:'White offers the c-pawn to put pressure on Black’s d5 pawn.',3:'Black supports d5 rather than taking the c-pawn.',6:'White pins the f6 knight to the queen.'},
+    'French Defense · Advance':{4:'White closes the center with e5, gaining space.',5:'Black attacks d4, the base of White’s central pawn chain.',9:'Black’s queen joins the pressure on d4 and also eyes b2.'},
+    'London System':{2:'White develops the dark-squared bishop before blocking its diagonal with e3.',4:'White plays e3 to reinforce the central setup and free the other bishop.'},
+    'Scandinavian Defense':{1:'Black challenges e4 immediately with d5.',4:'White develops the knight while attacking the queen on d5.',5:'Black retreats the queen to a5, keeping it on an active diagonal.'},
+    'Italian · Fried Liver setup':{4:'White’s bishop on c4 attacks f7.',6:'The knight joins the bishop in targeting f7.',7:'Black counters in the center with d5.',10:'White sacrifices the knight on f7 to fork Black’s queen and rook. The tactic depends on Black’s chosen replies.'},
+    'King’s Indian Defense':{3:'Black prepares to develop the bishop on g7.',5:'Black’s bishop takes the long diagonal from g7.',9:'Black castles before trying to challenge White’s central pawns.'},
+    'Vienna Gambit':{4:'White offers the f-pawn to challenge e5 and seek active play.',5:'Black strikes back in the center with d5.'},
+    'Scotch Game':{4:'White plays d4, opening the center early rather than developing the bishop first.',6:'White recaptures in the center with an active knight.'},
+    'English Opening':{0:'White uses the c-pawn to control d5 without occupying the center immediately.',4:'White prepares a fianchetto on g2.'},
+    'Pirc Defense':{2:'White establishes a broad pawn center.',7:'Black develops the bishop on the long diagonal.',9:'Black castles to secure the king.'},
+    'Caro-Kann · Classical':{5:'Black exchanges central pawns before developing the light-squared bishop.',7:'Black develops the bishop outside the pawn chain.',8:'White attacks that bishop with the knight.'},
+    'Sicilian · Alapin':{2:'White plays c3 to prepare the d4 pawn break.',4:'White advances e5 and attacks the f6 knight.',6:'White builds the center with d4.'},
+    'Petrov Defense':{3:'Black counterattacks White’s e4 pawn instead of defending e5.',5:'Black plays d6, attacking the knight on e5.',7:'Black recaptures material by taking e4.'},
+    'Four Knights':{4:'White develops the second knight, increasing central control.',5:'Black mirrors the development with the f6 knight.'},
+    'King’s Gambit · Accepted':{2:'White offers the f-pawn to challenge Black’s e5 pawn and open attacking possibilities.',3:'Black accepts the gambit and takes the f-pawn.',4:'White develops the knight, preparing further development and controlling important central squares.',5:'Black advances g5 to support the pawn on f4.',8:'White castles, prioritizing king placement and rook activity in this sharp line.'},
+    'Evans Gambit':{6:'White offers b4, gaining time if Black’s bishop captures.',7:'Black accepts by capturing the b-pawn.',8:'White attacks the bishop with c3 and prepares d4.',10:'White puts another pawn in the center, using the time gained from the gambit.'},
+    'Danish Gambit · Accepted':{2:'White offers d4 to open the center quickly.',4:'White offers another pawn with c3, aiming for rapid piece development.',6:'White develops the bishop to c4 rather than recapturing immediately, targeting f7.',8:'White recaptures on b2 with the other bishop, opening both long diagonals.'},
+    'Smith–Morra Gambit':{4:'White offers c3 to open the c- and d-files and speed development.',6:'White recaptures with the knight, developing a piece while Black has an extra pawn.'},
+    'Scotch Gambit':{6:'Instead of recapturing the d4 pawn, White develops the bishop to target f7.',8:'White castles, prioritizing development.'},
+    'Queen’s Gambit · Accepted':{2:'White offers the c-pawn to challenge d5.',3:'Black accepts the offer.',8:'White recaptures the pawn while developing the bishop.'},
+    'Budapest Gambit':{3:'Black offers the e-pawn to undermine White’s center.',5:'Black’s knight attacks the advanced pawn on e5.',9:'The bishop develops with check along the diagonal.'},
+    'Benko Gambit':{5:'Black offers b5 to create queenside activity.',7:'Black offers the a-pawn as well, aiming to open the a- and b-files.',9:'Black recaptures on a6 with the bishop, developing along an open diagonal.'},
+    'Blackmar–Diemer Gambit':{2:'White offers the e-pawn to open the center.',6:'White offers the f-pawn in exchange for development and open lines.',8:'White recaptures with the knight and develops a piece.'},
+    'Albin Countergambit':{3:'Black counters the Queen’s Gambit by offering e5.',5:'Black advances the d-pawn into White’s position, gaining space.'}
+  };
+  function openingReason(t,i){
+    const m=t.details[i];if(!m)return '';const idea=openingKeyIdeas[t.name]?.[i];if(idea)return idea;
+    const who=sideName(m.color),name=pieceNames[m.piece]||'piece',square=m.to,center=['d4','e4','d5','e5'].includes(square),san=m.san;
+    if(san.startsWith('O-O'))return who+' castles, bringing the king toward safety and the rook into play.';
+    if(m.captured)return who+' captures the '+(pieceNames[m.captured]||'piece')+' on '+square+(san.includes('+')?', giving check.':'. Watch how the resulting position changes the available moves.');
+    if(m.piece==='p')return who+' advances a pawn to '+square+(center?', occupying the center.':', changing the pawn structure and opening possibilities for the pieces.');
+    if(m.piece==='n'&&['b1','g1','b8','g8'].includes(m.from))return who+' develops a knight to '+square+', preparing the next stage of the opening.';
+    if(m.piece==='b'&&['g2','b2','g7','b7'].includes(square))return who+' develops the bishop onto the long diagonal.';
+    if(m.piece==='b'||m.piece==='n')return who+' brings the '+name+' to '+square+', changing the squares it controls.';
+    return who+' moves the '+name+' to '+square+(san.includes('+')?', giving check.':'. Note the new piece placement in this particular line.');
+  }
+  function startOpening(){
+    if(task?.kind==='puzzle'&&!task.finished)recordPuzzle(false);
+    clearBoardFeedback();const l=openingLines[+$('opening-select').value],side=$('opening-side').value;if(!l)return;
+    const g=new Chess(),moves=[],sans=[],details=[];try{for(const san of l[1].split(' ')){const m=g.move(san);moves.push(uci(m));sans.push(m.san);details.push(m);}}catch(e){notify('This opening line is unavailable.');return;}
+    task={kind:'opening',phase:'choice',game:new Chess(),moves,sans,details,side,index:0,finished:false,name:l[0],plan:l[2],ownMoves:details.filter(m=>m.color===side).length,skippedLesson:false,quizQueue:[],quizAt:0,quizAnswered:false,quizUnaided:0,quizErrors:0,quizHints:0,finalCorrect:0,finalErrors:0,finalHints:0};
+    selectedSquare=null;setFlipped(side==='b');show('training-task',true);text('task-title',l[0]);text('task-feedback','Choose how you would like to practice this line.');drawTask();selectTools('Practice');
+  }
+  function coachTeach(){
+    if(task?.kind!=='opening')return;
+    clearBoardFeedback();const t=task;t.phase='lesson';t.skippedLesson=false;t.finished=false;t.index=0;t.game=new Chess();selectedSquare=null;text('task-feedback','Follow each move and its explanation.');drawTask();
+  }
+  function coachLessonStep(delta){
+    const t=task;if(t?.kind!=='opening'||t.phase!=='lesson')return;
+    if(delta>0&&t.index===t.moves.length){coachStartQuiz(false);return;}
+    clearBoardFeedback();const next=Math.max(0,Math.min(t.moves.length,t.index+delta));if(next===t.index)return;
+    if(next===t.index+1){const m=moveUci(t.game,t.moves[t.index]);sound(m.captured?'capture':t.game.isCheck()?'check':'move');}else t.game=openingAt(t,next);
+    t.index=next;selectedSquare=null;text('task-feedback',next===t.moves.length?'Line demonstrated. Now practice the positions in a shuffled order.':'Study the move shown before continuing.');drawTask();
+  }
+  function coachStartQuiz(skip){
+    const t=task;if(t?.kind!=='opening')return;
+    clearBoardFeedback();t.phase='quiz';t.skippedLesson=!!skip;t.finished=false;
+    const own=t.details.map((m,i)=>m.color===t.side?i:-1).filter(i=>i>=0),q=own.slice();
+    for(let i=q.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[q[i],q[j]]=[q[j],q[i]];}
+    if(q.length>1&&q.every((n,i)=>n===own[i]))[q[0],q[q.length-1]]=[q[q.length-1],q[0]];
+    t.quizQueue=q;t.quizAt=0;t.quizUnaided=0;t.quizErrors=0;t.quizHints=0;t.quizAnswered=false;coachLoadQuestion();
+  }
+  function coachLoadQuestion(){
+    const t=task;clearBoardFeedback();t.phase='quiz';t.finished=false;t.index=t.quizQueue[t.quizAt];t.game=openingAt(t,t.index);t.quizAnswered=false;t.questionError=false;t.questionHint=false;selectedSquare=null;text('task-feedback','Find the next move from this opening.');drawTask();
+  }
+  function coachStartFinal(){
+    const t=task;if(t?.kind!=='opening')return;
+    clearBoardFeedback();t.phase='final';t.finished=false;t.index=0;t.game=new Chess();t.finalCorrect=0;t.finalErrors=0;t.finalHints=0;t.finalHintUsed=false;t.recorded=false;selectedSquare=null;text('task-feedback','Play the full line from memory. Hints are optional.');coachAdvanceOpponent();drawTask();
+  }
+  function coachAdvanceOpponent(){const t=task;while(t.index<t.moves.length&&t.game.turn()!==t.side){moveUci(t.game,t.moves[t.index]);t.index++;}}
+  function coachNext(){
+    const t=task;if(t?.kind!=='opening')return;
+    if(t.phase==='lesson'){coachLessonStep(1);return;}
+    if(t.phase==='quiz'&&t.quizAnswered){if(t.quizAt+1<t.quizQueue.length){t.quizAt++;coachLoadQuestion();}else coachStartFinal();}
+  }
+  function coachMistake(){
+    const t=task;if(t?.kind!=='opening')return;
+    if(t.phase==='quiz'&&!t.quizAnswered){t.quizErrors++;t.questionError=true;}else if(t.phase==='final')t.finalErrors++;
+  }
+  function coachHelp(){
+    const t=task;if(t?.kind!=='opening')return;
+    if(t.phase==='quiz'&&!t.quizAnswered&&!t.questionHint){t.questionHint=true;t.quizHints++;}
+    else if(t.phase==='final'&&!t.finalHintUsed){t.finalHintUsed=true;t.finalHints++;}
+  }
+  function finishOpening(){
+    const t=task;t.phase='complete';t.finished=true;
+    const clean=!t.finalErrors&&!t.finalHints;
+    if(!t.recorded){t.recorded=true;progress.openings++;const key=t.name+'|'+t.side,old=progress.openingRecords?.[key]||{};progress.openingRecords={...(progress.openingRecords||{}),[key]:{completed:(old.completed||0)+1,clean:!!old.clean||clean,last:Date.now()}};activity((clean?'Opening mastered · ':'Opening completed · ')+t.name);}
+    text('task-feedback',clean?'Excellent! You completed the selected line without hints or incorrect moves.':'Course complete. Replay the final test to aim for a perfect unaided run.');updateOpeningInfo();
+  }
+  function coachMove(from,to,promotion){
+    const t=task;if(!t||t.finished||!['quiz','final'].includes(t.phase)||t.quizAnswered&&t.phase==='quiz')return;
+    const u=from+to+(promotion||'');
+    if(u!==t.moves[t.index]){coachMistake();text('task-feedback','That is not the move in this selected line. Other legal moves may also be playable.');drawTask();boardFeedback('wrong','Not quite — try again.',from,to);sound('wrong');return;}
+    moveUci(t.game,u);t.index++;sound('correct');
+    if(t.phase==='quiz'){
+      t.quizAnswered=true;if(!t.questionError&&!t.questionHint)t.quizUnaided++;
+      text('task-feedback','Correct! '+openingReason(t,t.index-1));drawTask();boardFeedback('correct','Correct — next position when ready.',from,to);coachSync();return;
+    }
+    t.finalCorrect++;t.finalHintUsed=false;coachAdvanceOpponent();
+    if(t.index===t.moves.length)finishOpening();else text('task-feedback','Correct. Continue the line from memory.');
+    drawTask();boardFeedback('correct',t.finished?'Opening course complete!':'Correct — keep going.',from,to);coachSync();
+  }
+  function coachSync(){
+    const t=task,op=t?.kind==='opening';show('coach-panel',op);if(!op){show('hint',true);show('reveal',true);show('restart-task',true);return;}
+    const phase=t.phase,choice=phase==='choice',lesson=phase==='lesson',quiz=phase==='quiz',final=phase==='final',complete=phase==='complete',canAnswer=(quiz&&!t.quizAnswered)||final;
+    show('coach-knowledge',choice);show('coach-detail',!choice);show('coach-lesson-nav',lesson);
+    show('coach-score',quiz||final||complete);show('coach-actions',quiz||final||complete);
+    show('coach-next',quiz&&t.quizAnswered);show('coach-review',quiz||final||complete);show('coach-retry-final',complete);
+    show('hint',canAnswer);show('reveal',canAnswer);show('restart-task',true);text('restart-task','Restart course');
+    show('next-task',false);show('skip-task',false);
+    const stageNames=['learn','quiz','final'],completed={learn:!choice&&!lesson,quiz:final||complete,final:complete},active=lesson?'learn':quiz?'quiz':final?'final':null;
+    for(const stage of stageNames){const el=$('coach-stage-'+stage);el.classList.toggle('active',stage===active);el.classList.toggle('done',!!completed[stage]&&!(stage==='learn'&&t.skippedLesson));el.classList.toggle('skipped',stage==='learn'&&t.skippedLesson);}
+    const percent=openingStageProgress(t);$('coach-fill').style.width=percent+'%';$('coach-meter').setAttribute('aria-valuenow',String(percent));
+    text('task-progress',choice?'Choose a path':lesson?'Learn · '+t.index+'/'+t.moves.length:quiz?'Quiz · '+(t.quizAt+1)+'/'+t.quizQueue.length:final?'Replay · '+t.finalCorrect+'/'+t.ownMoves:'Complete');
+    text('task-instruction',sideName(t.side)+' repertoire · '+(choice?'Choose how to learn':lesson?'Follow the demonstration':quiz?'Recall the next move':final?'Play the full line unaided':'Review your results'));
+    text('sub',choice?'Choose your learning path':lesson?'Guided demonstration':quiz&&t.quizAnswered?'Correct — next position':complete?'Course complete':sideName(t.game.turn())+' to move');
+    text('board-hint',choice?'Select a learning path in the Practice tab.':lesson?'Follow the arrow. Use Next to demonstrate the move.':quiz&&t.quizAnswered?'Continue to the next shuffled position.':complete?'Replay your course or try another opening.':'Find the next move in the selected line.');
+    show('coach-line',lesson||complete);
+    if(lesson||complete)$('coach-line').innerHTML=t.sans.map((san,i)=>'<span class="coach-san'+(i===t.index&&lesson?' current':'')+(i<t.index?' done':'')+'">'+esc(openingMoveLabel(t,i))+'</span>').join('');
+    if(lesson){text('coach-heading',t.index===t.moves.length?'You have seen the full line':'Next: '+openingMoveLabel(t,t.index));text('coach-explanation',t.index===t.moves.length?t.plan:openingReason(t,t.index)+' '+(t.index===0?t.plan:''));$('coach-prev').disabled=t.index===0;text('coach-step',t.index===t.moves.length?'Start move quiz →':'Play next move →');}
+    if(quiz){text('coach-heading',t.quizAnswered?'Correct move found':'What comes next?');text('coach-explanation',t.quizAnswered?'The next question is taken from a different point in this selected repertoire.':'The board is set to a randomly ordered point in the line. Play the expected move as '+sideName(t.side)+'.');text('coach-next',t.quizAt+1===t.quizQueue.length?'Start final replay →':'Next position →');}
+    if(final){text('coach-heading','Full-line memory test');text('coach-explanation','Play from the starting position. Your opponent follows the chosen line automatically. Try without hints.');}
+    if(complete){text('coach-heading',!t.finalErrors&&!t.finalHints?'Perfect unaided replay':'Opening course completed');text('coach-explanation','Quiz: '+t.quizUnaided+'/'+t.quizQueue.length+' unaided first tries. Final: '+t.finalCorrect+'/'+t.ownMoves+' moves completed.');}
+    if(quiz||final||complete){text('coach-score-label',quiz?'Unaided first tries':'Moves recalled');text('coach-score-value',quiz?t.quizUnaided+'/'+t.quizQueue.length:t.finalCorrect+'/'+t.ownMoves);text('coach-errors-value',quiz?t.quizErrors:t.finalErrors);text('coach-hints-value',quiz?t.quizHints:t.finalHints);}
+    const boardNext=lesson||(quiz&&t.quizAnswered);show('board-next',boardNext);if(boardNext)text('board-next',lesson?(t.index===t.moves.length?'Start move quiz →':'Demonstrate next move →'):(t.quizAt+1===t.quizQueue.length?'Start final replay →':'Next position →'));
+  }
   function setFlipped(value){flipped=value;els.flip.setAttribute('aria-pressed',String(value));$('evalbar').classList.toggle('inv',value);}
-  function drawTask(arrow=null){const last=task.game.history({verbose:true}).at(-1);renderBoard(task.game.fen(),last,null,arrow);text('sub',task.finished?'Practice complete':sideName(task.game.turn())+' to move');text('board-hint',task.finished?'Restart or continue to the next puzzle.':'Tap a piece and then its destination square.');$('hint').disabled=task.finished;$('reveal').disabled=task.finished;decorateBoard();}
-  function handleTaskMove(from,to,promotion){if(!task||task.finished)return;const u=from+to+(promotion||''),expected=task.kind==='puzzle'?task.expected:task.moves[task.index];if(task.kind==='puzzle'?!task.answers.includes(u):u!==expected){if(task.kind==='puzzle'){task.errors++;if(task.original.level!=='daily'||progress.daily!==dateKey()){progress.streak=0;saveProgress();}}text('task-feedback',task.kind==='puzzle'?'Not the solution for this position. Try again.':'That is not the move in this repertoire line. Try again.');drawTask();boardFeedback('wrong','✕ Not quite — try again.',from,to);sound('wrong');return;}moveUci(task.game,u);sound('correct');if(task.kind==='puzzle'&&task.roots){const branches=task.roots[u],replies=Object.keys(branches),reply=replies[Math.floor(Math.random()*replies.length)];moveUci(task.game,reply);task.answers=branches[reply];task.expected=task.answers[0];task.roots=null;drawTask();boardFeedback('correct','✓ Correct! Now finish the mate.',from,to);text('task-feedback','Find the final checkmate.');return;}if(task.kind==='puzzle'){task.finished=true;if(!task.assisted&&!task.errors)solvedPuzzles++;recordPuzzle(true);text('task-feedback',task.assisted||task.errors?'Solved with assistance or retries.':'Correct! '+solvedPuzzles+' solved unaided this session.');const daily=task.original.level==='daily';show('next-task',!daily);text('next-task','Next puzzle');drawTask();boardFeedback('correct',daily?'✓ Daily challenge complete!':'✓ Correct! Solution found.',from,to);show('board-next',!daily);text('board-next','Next puzzle →');}else{task.index++;text('task-feedback','Correct. Find the next move.');advanceOpening();boardFeedback('correct',task.finished?'✓ Opening complete!':'✓ Correct! Keep going.',from,to);}}
+  function drawTask(arrow=null){const history=task.game.history({verbose:true}),last=history.at(-1);if(task.kind==='opening'&&task.phase==='lesson'&&!arrow)arrow=task.moves[task.index]||null;renderBoard(task.game.fen(),last,null,arrow,history.slice(-2));text('sub',task.finished?'Practice complete':sideName(task.game.turn())+' to move');text('board-hint',task.finished?'Restart or continue to the next puzzle.':'Tap a piece and then its destination square.');$('hint').disabled=task.finished;$('reveal').disabled=task.finished;coachSync();if(task.kind==='puzzle')text('restart-task','Retry');decorateBoard();}
+  function handleTaskMove(from,to,promotion){if(!task||task.finished)return;if(task.kind==='opening'){coachMove(from,to,promotion);return;}const u=from+to+(promotion||''),expected=task.kind==='puzzle'?task.expected:task.moves[task.index];if(task.kind==='puzzle'?!task.answers.includes(u):u!==expected){if(task.kind==='puzzle'){task.errors++;if(task.original.level!=='daily'||progress.daily!==dateKey()){progress.streak=0;saveProgress();}}text('task-feedback',task.kind==='puzzle'?'Not the solution for this position. Try again.':'That is not the move in this repertoire line. Try again.');drawTask();boardFeedback('wrong','✕ Not quite — try again.',from,to);sound('wrong');return;}moveUci(task.game,u);sound('correct');if(task.kind==='puzzle'&&task.roots){const branches=task.roots[u],replies=Object.keys(branches),reply=replies[Math.floor(Math.random()*replies.length)];moveUci(task.game,reply);task.answers=branches[reply];task.expected=task.answers[0];task.roots=null;drawTask();boardFeedback('correct','✓ Correct! Now finish the mate.',from,to);text('task-feedback','Find the final checkmate.');return;}if(task.kind==='puzzle'){task.finished=true;if(!task.assisted&&!task.errors)solvedPuzzles++;recordPuzzle(true);text('task-feedback',task.assisted||task.errors?'Solved with assistance or retries.':'Correct! '+solvedPuzzles+' solved unaided this session.');const daily=task.original.level==='daily';show('next-task',!daily);text('next-task','Next puzzle');drawTask();boardFeedback('correct',daily?'✓ Daily challenge complete!':'✓ Correct! Solution found.',from,to);show('board-next',!daily);text('board-next','Next puzzle →');}}
   listen('puzzle-level','change',updatePuzzleInfo);
   listen('start-puzzles','click',startPuzzles);listen('start-opening','click',startOpening);
-  listen('hint','click',()=>{if(!task||task.finished)return;const u=task.kind==='puzzle'?task.expected:task.moves[task.index];task.assisted=true;selectedSquare=u.slice(0,2);text('task-feedback','Hint: move the piece on '+selectedSquare+'.');decorateBoard();});
-  listen('reveal','click',()=>{if(!task||task.finished)return;const u=task.kind==='puzzle'?task.expected:task.moves[task.index];task.assisted=true;text('task-feedback','Recommended move: '+uciSan(task.game.fen(),u)+'. Play it to continue.');drawTask(u);});
-  listen('next-task','click',()=>{puzzleIndex++;loadPuzzle();});
+  listen('opening-select','change',updateOpeningInfo);listen('opening-side','change',updateOpeningInfo);listen('coach-yes','click',()=>coachStartQuiz(true));listen('coach-no','click',coachTeach);listen('coach-prev','click',()=>coachLessonStep(-1));listen('coach-step','click',()=>coachLessonStep(1));listen('coach-next','click',coachNext);listen('coach-review','click',coachTeach);listen('coach-retry-final','click',coachStartFinal);
+  listen('hint','click',()=>{if(!task||task.finished||task.kind==='opening'&&!playableGame())return;if(task.kind==='opening')coachHelp();const u=task.kind==='puzzle'?task.expected:task.moves[task.index];task.assisted=true;selectedSquare=u.slice(0,2);text('task-feedback','Hint: move the piece on '+selectedSquare+'.');if(task.kind==='opening')coachSync();decorateBoard();});
+  listen('reveal','click',()=>{if(!task||task.finished||task.kind==='opening'&&!playableGame())return;if(task.kind==='opening')coachHelp();const u=task.kind==='puzzle'?task.expected:task.moves[task.index];task.assisted=true;text('task-feedback','Recommended move: '+uciSan(task.game.fen(),u)+'. Play it to continue.');drawTask(u);});
+  listen('next-task','click',()=>{if(task?.kind==='opening')coachNext();else{puzzleIndex++;loadPuzzle();}});
   listen('restart-task','click',()=>{if(trainingMode==='opening')startOpening();else {if(task&&!task.finished)recordPuzzle(false);loadPuzzle(true);}});
   listen('skip-task','click',()=>{if(!task||task.kind!=='puzzle')return;if(task.original.level==='daily'){notify('Choose another difficulty in Setup to leave the daily challenge.');return;}recordPuzzle(false);puzzleIndex++;loadPuzzle();});
   listen('practice-game','click',()=>{switchPage('training');setTrainingMode('puzzle');$('puzzle-level').value='game';updatePuzzleInfo();startPuzzles();});
@@ -884,7 +1049,7 @@
   listen('play-history','click',e=>{const a=e.target.closest('[data-game]'),d=e.target.closest('[data-game-download]');let g=playHistory().find(x=>x.id===(a?.dataset.game||d?.dataset.gameDownload));if(!g)return;if(d)download('chessalytic-'+g.id+'.pgn',g.pgn);else{switchPage('analysis');els.input.value=g.pgn;setImportOpen(true);selectTools('Import');showMsg('Game loaded. Select Analyze game.',true);}});
   listen('export-annotated','click',()=>{if(!session)return;try{let g=new Chess(session.fens[0]);for(const [k,v] of Object.entries(session.headers||{}))if(typeof v==='string')g.setHeader(k,v);session.moves.forEach((m,i)=>{moveUci(g,uci(m));const r=session.res[i],best=session.E[i].lines[0]?.pv[0];g.setComment((RBY[r.key]?.label||'Reviewed')+'; evaluation '+evalLabel(session.fens[i+1],session.E[i+1])+(best?'; suggested '+uciSan(session.fens[i],best):'')+'.');});download('chessalytic-annotated.pgn',g.pgn());}catch(e){notify('Could not export annotated PGN.');}});
   listen('setting-theme','change',()=>{document.documentElement.dataset.theme=$('setting-theme').value;safeWrite('chessalytic.theme',$('setting-theme').value);textTheme();});
-  for(const [id,k] of [['setting-board','board'],['setting-accent','accent'],['setting-legal','legal'],['setting-volume','volume'],['setting-depth','depth']])listen(id,'change',()=>{const e=$(id);prefs[k]=k==='legal'?e.checked:k==='volume'||k==='depth'?+e.value:e.value;applyPrefs();if(k==='depth')els.depth.value=String(prefs.depth);if(k==='volume')sound();});
+  for(const [id,k] of [['setting-board','board'],['setting-accent','accent'],['setting-legal','legal'],['setting-motion','motion'],['setting-volume','volume'],['setting-depth','depth']])listen(id,'change',()=>{const e=$(id);prefs[k]=k==='legal'||k==='motion'?e.checked:k==='volume'||k==='depth'?+e.value:e.value;applyPrefs();if(k==='depth')els.depth.value=String(prefs.depth);if(k==='volume')sound();});
   listen('setting-sound','change',()=>{soundEnabled=$('setting-sound').checked;safeWrite('chessalytic.sound',soundEnabled);updateSound();sound();});
   listen('reset-prefs','click',()=>{prefs={...defaultPrefs};document.documentElement.dataset.theme='dark';safeWrite('chessalytic.theme','dark');soundEnabled=true;safeWrite('chessalytic.sound',true);updateSound();textTheme();applyPrefs();els.depth.value=String(prefs.depth);renderSettings();notify('Preferences restored.');});
   listen('export-data','click',()=>download('chessalytic-data.json',JSON.stringify({version:2,preferences:prefs,theme:document.documentElement.dataset.theme,sound:soundEnabled,progress,reviews:getSaved(),history:playHistory(),active:safeRead(activeKey,null)},null,2)));
@@ -946,7 +1111,7 @@
   function hubImport(example=false){switchPage('analysis');if(page!=='analysis')return;setImportOpen(true);selectTools('Import');if(example){$('example').click();showMsg('Example game loaded. Select Analyze game.',true);}else setTimeout(()=>els.input.focus?.(),80);}
   listen('home-analyze','click',()=>hubImport());listen('hub-first-review','click',()=>hubImport());listen('home-example','click',()=>hubImport(true));
   listen('hub-daily-start','click',()=>{switchPage('training');if(page!=='training')return;const daily=randomPuzzle('daily');if(task?.kind==='puzzle'&&!task.finished&&task.original.level==='daily'&&task.original.fen===daily?.fen){selectTools('Practice');return;}if(task?.kind==='puzzle'&&!task.finished)recordPuzzle(false);setTrainingMode('puzzle');$('puzzle-level').value='daily';updatePuzzleInfo();startPuzzles();});
-  function hubOpening(start){switchPage('training');if(page!=='training')return;if(task?.kind==='puzzle'&&!task.finished)recordPuzzle(false);setTrainingMode('opening');$('opening-select').value=String(hubOpeningIndex());if(start)startOpening();else selectTools('Setup');}
+  function hubOpening(start){switchPage('training');if(page!=='training')return;if(task?.kind==='puzzle'&&!task.finished)recordPuzzle(false);setTrainingMode('opening');$('opening-select').value=String(hubOpeningIndex());updateOpeningInfo();if(start)startOpening();else selectTools('Setup');}
   listen('hub-opening-start','click',()=>hubOpening(true));listen('hub-openings-all','click',()=>hubOpening(false));
   listen('hub-resume','click',()=>{switchPage('play');if(page==='play')selectTools('Game');});
   all('[data-quick-time]').forEach(b=>b.addEventListener('click',()=>{

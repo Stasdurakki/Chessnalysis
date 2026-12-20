@@ -111,3 +111,56 @@ body[data-page=home] .page-heading{display:none!important}
 @media screen and (max-width:1180px){#home-panel .hub-hero h2{font-size:clamp(29px,3.45vw,43px)}}
 @media screen and (max-width:680px){#home-panel .hub-hero h2{font-size:33px;letter-spacing:-1.4px;margin:8px 0}#home-panel .hub-section-head h2{font-size:16px}.hub-hero-art{mask-image:linear-gradient(to right,transparent,#000 42%);opacity:.5}}
 @media screen and (max-width:365px){#home-panel .hub-hero h2{font-size:30px}#home-panel .hub-section-head h2{font-size:15px}}
+
+/* Guided opening course and accessible motion polish. */
+.coach-panel{display:flex;flex-direction:column;gap:13px;min-width:0}
+.coach-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.coach-stages>span{display:flex;align-items:center;justify-content:center;min-height:32px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--muted);font-size:11px;font-weight:650;padding:5px 3px}
+.coach-stages>span.active{color:var(--accent);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--field))}
+.coach-stages>span.done{color:#74bd90;border-color:color-mix(in srgb,#74bd90 40%,var(--line))}
+.coach-stages>span.done::before{content:'✓';margin-right:5px}
+.coach-stages>span.skipped{text-decoration:line-through;opacity:.6}
+.coach-meter{height:5px;border-radius:15px;background:var(--field);overflow:hidden}
+.coach-meter i{height:100%;width:0;display:block;background:var(--accent);border-radius:15px;transition:width .3s cubic-bezier(.2,.75,.25,1)}
+.coach-knowledge{padding:15px;background:var(--field);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:10px}
+.coach-knowledge h3{margin:0;font-size:17px;letter-spacing:-.4px;line-height:1.3}
+.coach-knowledge p,.coach-detail p{margin:0;color:var(--muted);font-size:13px;line-height:1.55}
+.coach-choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.coach-choice button{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;text-align:left;min-width:0;min-height:60px;padding:11px 10px;border-radius:9px;white-space:normal}
+.coach-choice strong{font-size:13px;font-weight:750;line-height:1.2}.coach-choice small{font-size:10px;font-weight:500;line-height:1.45}
+.coach-detail{display:flex;flex-direction:column;gap:9px;padding:13px;border-radius:10px;background:var(--field);border:1px solid var(--line);min-width:0}
+.coach-lesson-title{font-size:18px;color:var(--fg);font-weight:750;line-height:1.25;letter-spacing:-.3px}
+.coach-line{display:flex;flex-wrap:wrap;gap:5px;padding-top:7px}
+.coach-san{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);font-size:11px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 6px}
+.coach-san.current{color:var(--accent);border-color:var(--accent);font-weight:700}
+.coach-san.done{color:var(--fg)}
+.coach-lesson-nav{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:8px}
+.coach-lesson-nav button,.coach-actions button{min-height:42px;font-size:12px;padding:9px 10px;white-space:normal}
+.coach-score{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.coach-score>div{border:1px solid var(--line);border-radius:9px;background:var(--field);display:flex;flex-direction:column;gap:5px;padding:10px 8px;min-width:0}
+.coach-score span{color:var(--muted);font-size:10px;line-height:1.25}.coach-score strong{font-variant-numeric:tabular-nums;font-size:20px;font-weight:750;line-height:1}
+#coach-actions{gap:7px}#coach-next{flex:1}#coach-review,#coach-retry-final{font-size:12px}
+#training-task #task-feedback{font-size:13px;padding:11px 13px;line-height:1.5;min-height:0}
+#opening-info{line-height:1.5;margin:2px 0 5px}
+#board-next{transition:background .18s ease,transform .18s ease}
+#board-next:active,.home-primary:active,.secondary:active,.hub-time:active,.hub-tool:active,.site-tab:active{transform:scale(.98)}
+/* The old text-based ::after glyph used font metrics; these geometric icons are centered. */
+.sq.task-target::after{content:none!important;display:none!important}
+.sq .feedback-mark{position:absolute;right:5%;top:5%;width:34%;max-width:44px;min-width:13px;aspect-ratio:1;display:grid;place-items:center;border-radius:50%;z-index:12;pointer-events:none;box-sizing:border-box;background:#187a42;box-shadow:0 1px 3px #0003}
+.sq .feedback-mark.wrong{background:#b52626}
+.sq .feedback-mark i{position:relative;width:48%;height:48%;display:block}
+.sq .feedback-mark.wrong i::before,.sq .feedback-mark.wrong i::after{content:'';position:absolute;top:50%;left:50%;width:100%;height:18%;min-height:2px;border-radius:2px;background:#fff;transform:translate(-50%,-50%) rotate(45deg)}
+.sq .feedback-mark.wrong i::after{transform:translate(-50%,-50%) rotate(-45deg)}
+.sq .feedback-mark.correct i::before{content:'';position:absolute;left:50%;top:44%;width:43%;height:82%;border:solid white;border-width:0 2.5px 2.5px 0;border-radius:1px;transform:translate(-50%,-50%) rotate(45deg);box-sizing:border-box}
+.sq.piece-in-flight{z-index:10;overflow:visible}.sq.piece-in-flight .pc{z-index:11;will-change:transform;pointer-events:none}
+@keyframes slide-panel-in{from{opacity:.55;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@keyframes mark-pop{0%{opacity:0;transform:scale(.65)}70%{opacity:1;transform:scale(1.09)}100%{opacity:1;transform:scale(1)}}
+@keyframes feedback-enter{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+.page-enter{animation:slide-panel-in .22s ease-out}
+.sq .feedback-mark{animation:mark-pop .2s cubic-bezier(.2,.8,.2,1)}
+.board-feedback:not([hidden]){animation:feedback-enter .16s ease-out}
+button,.hub-time,.hub-tool,.nav button,.site-tab{transition:background .16s ease,border-color .16s ease,color .16s ease,transform .14s ease}
+:root[data-motion=off] .page-enter,:root[data-motion=off] .feedback-mark,:root[data-motion=off] .board-feedback{animation:none!important}
+:root[data-motion=off] button,:root[data-motion=off] .coach-meter i{transition:none!important;transform:none!important}
+@media(prefers-reduced-motion:reduce){.page-enter,.feedback-mark,.board-feedback{animation:none!important}button,.coach-meter i{transition:none!important;transform:none!important}}
+@media screen and (max-width:680px){.mobile-active .page-panel>.card #coach-panel{gap:10px}.coach-knowledge{padding:12px;gap:8px}.coach-detail{padding:11px;gap:6px}.coach-lesson-title{font-size:16px}.coach-knowledge h3{font-size:16px}.coach-knowledge p,.coach-detail p{font-size:12px}.coach-stages>span{min-height:30px;font-size:11px}.coach-score>div{padding:9px 6px}.coach-score strong{font-size:18px}.coach-choice button{min-height:57px!important;font-size:12px!important;padding:9px!important}.coach-line{max-height:100px;overflow:auto}.coach-san{font-size:10px}.coach-lesson-nav>button{min-height:42px}.coach-actions .home-primary{width:auto}}

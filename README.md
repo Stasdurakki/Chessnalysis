@@ -18,13 +18,13 @@ Chessalytic is a free, account-free chess analysis and training platform. Review
 ### Training
 - Solve legally verified mate puzzles, with mirrored and color-swapped variations.
 - Practice daily challenges, difficulty-based tactics and critical positions from your own reviewed games.
-- Learn and practice chess opening lines.
+- Learn openings and gambits through guided move explanations, shuffled position quizzes and full-line memory tests. Choose a direct test or a step-by-step introduction, with optional hints.
 - Track your progress and puzzle streaks.
 
 ### Workspace
 - A home hub with a daily puzzle, featured opening, quick-play controls and recent activity.
 - A position editor, chess fundamentals, saved-review library and local progress dashboard.
-- Customizable board colors, accent colors, sound and light/dark themes.
+- Customizable board colors, accent colors, sound, optional piece animations and light/dark themes.
 
 ## Privacy
 
