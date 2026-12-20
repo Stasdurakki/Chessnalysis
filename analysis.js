@@ -109,10 +109,11 @@
   /* ---------- engine ---------- */
   var engine = null, cancelled = false;
 
-  function Engine() {
+  function Engine(version = "18") {
     var self = this;
     this.listeners = [];
-    this.w = new Worker('stockfish-18-lite-single.js');
+    this.version = version === '19' ? '19' : '18';
+    this.w = new Worker('stockfish-'+this.version+'-lite-single.js');
     this.w.onmessage = function (e) {
       var line = typeof e.data === 'string' ? e.data : '';
       self.listeners.slice().forEach(function (l) { l(line); });
@@ -176,9 +177,10 @@
   Engine.prototype.stop = function () { this.send('stop'); };
 
   function ensureEngine() {
-    if (engine && !engine.failed) return Promise.resolve(engine);
+    const version=prefs.engine;
+    if (engine && !engine.failed && engine.version===version) return Promise.resolve(engine);
     if (engine) engine.w.terminate();
-    try { engine = new Engine(); } catch (e) { return Promise.reject(new Error('This browser could not start the engine.')); }
+    try { engine = new Engine(version); } catch (e) { return Promise.reject(new Error('This browser could not start the engine.')); }
     return engine.init().then(function () { return engine; }, function (e) { if(engine) engine.w.terminate(); engine = null; throw e; });
   }
 
@@ -325,7 +327,7 @@
     var depth = +els.depth.value;
     running = true; cancelled = false;
     setBusy(true, 'Loading engine\u2026', 0);
-    showMsg('The engine file is about 7 MB and only loads once.', true);
+    showMsg('Loading Stockfish '+prefs.engine+' ('+(prefs.engine==='19'?'about 1.8 MB':'about 7 MB')+'). The browser can cache the engine.', true);
     activeAnalysisInput = els.input.value.trim();
     setImportOpen(true);
     document.body.classList.remove('focus-board');$('board-focus').setAttribute('aria-pressed','false');selectTools('Import');
@@ -369,7 +371,7 @@
       if (cancelled) return;
       var stm = fen.split(' ')[1];
       var wScore = stm === 'w' ? E.score : neg(E.score);
-      session = null; positionSession = { fen: fen, E: E, depth: depth, input: activeAnalysisInput }; variation = null; selectedSquare = null;
+      session = null; positionSession = { fen: fen, E: E, depth: depth, engineVersion: engine.version, input: activeAnalysisInput }; variation = null; selectedSquare = null;
       els.nav.hidden = true; els.status.hidden = true; els.movelist.hidden = true;
       els.sub.textContent = 'Position analysis';
       var best = E.lines[0] ? E.lines[0].pv[0] : null;
@@ -420,7 +422,7 @@
         res.push(r); prevLoss = r.loss;
         wp.push(moves[i].color === 'w' ? r.winAfter : 100 - r.winAfter);
       }
-      session = { fens: fens, moves: moves, E: E, res: res, wp: wp, headers: headers, depth: depth, input: activeAnalysisInput };
+      session = { fens: fens, moves: moves, E: E, res: res, wp: wp, headers: headers, depth: depth, engineVersion: engine.version, input: activeAnalysisInput };
       positionSession = null; variation = null; selectedSquare = null;
       buildReport();
       buildMoveList();
@@ -566,14 +568,14 @@
   function safeRead(key, fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch(e){return fallback;}}
   function safeWrite(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch(e){return false;}}
   const prefKey='chessalytic.preferences.v2', progressKey='chessalytic.progress.v2', historyKey='chessalytic.play-history.v2', activeKey='chessalytic.active-game.v2';
-  const defaultPrefs={board:'slate',accent:'gold',legal:true,volume:65,depth:14,motion:true};
-  let prefs={...defaultPrefs,...safeRead(prefKey,{})};
+  const defaultPrefs={board:'slate',accent:'gold',legal:true,volume:65,depth:14,motion:true,engine:'18'};
+  let prefs={...defaultPrefs,...safeRead(prefKey,{})};prefs.engine=prefs.engine==='19'?'19':'18';
   let progress={analyses:0,positions:0,solved:0,assisted:0,attempts:0,streak:0,best:0,openings:0,games:0,daily:null,activity:[],...safeRead(progressKey,{})};
   function saveProgress(){safeWrite(progressKey,progress);updateStats();}
   function activity(label){progress.activity=[{label,date:Date.now()},...(Array.isArray(progress.activity)?progress.activity:[])].slice(0,30);saveProgress();}
   function updateStats(){text('home-analyses',progress.analyses);text('home-puzzles',progress.solved);text('home-games',progress.games);text('train-streak',progress.streak);text('train-solved',progress.solved);text('train-best',progress.best);}
   function renderDashboard(){const stats=[['Game reviews',progress.analyses],['Position reviews',progress.positions],['Unaided puzzles',progress.solved],['Solved with help/retries',progress.assisted],['Puzzle attempts',progress.attempts],['Best streak',progress.best],['Opening lines completed',progress.openings],['Games finished',progress.games],['Saved reviews',getSaved().length]];$('dashboard-stats').innerHTML=stats.map(([label,v])=>'<div class="stat-item"><small>'+esc(label)+'</small><strong>'+esc(v)+'</strong></div>').join('');$('activity-list').innerHTML=progress.activity.length?progress.activity.map(a=>'<div class="activity-row"><strong>'+esc(a.label)+'</strong><small>'+esc(new Date(a.date).toLocaleDateString())+'</small></div>').join(''):'<p class="empty-text">Your completed games, puzzles and reviews will appear here.</p>';}
-  function applyPrefs(){let root=document.documentElement;root.dataset.board=prefs.board;root.dataset.accent=prefs.accent;root.dataset.legal=prefs.legal?'on':'off';root.dataset.motion=prefs.motion?'on':'off';safeWrite(prefKey,prefs);}
+  function applyPrefs(){let root=document.documentElement;root.dataset.board=prefs.board;root.dataset.accent=prefs.accent;root.dataset.legal=prefs.legal?'on':'off';root.dataset.motion=prefs.motion?'on':'off';$('analysis-engine').value=prefs.engine;$('setting-engine').value=prefs.engine;text('engine-version-label','Stockfish '+prefs.engine);safeWrite(prefKey,prefs);}
   function renderSettings(){$('setting-theme').value=document.documentElement.dataset.theme;$('setting-board').value=prefs.board;$('setting-accent').value=prefs.accent;$('setting-legal').checked=prefs.legal;$('setting-motion').checked=prefs.motion;$('setting-sound').checked=soundEnabled;$('setting-volume').value=prefs.volume;$('setting-depth').value=String(prefs.depth);}
   let soundEnabled=safeRead('chessalytic.sound',true), audioCtx=null, feedback=null;
   function updateSound(){text('sound',soundEnabled?'♪':'♪̸');$('sound').setAttribute('aria-pressed',String(soundEnabled));$('sound').title=soundEnabled?'Mute sounds':'Enable sounds';}
@@ -617,7 +619,7 @@
   listen('toggle-import','click',()=>setImportOpen($('import-body').hidden));
   function updateBusyUI(){
     for(const b of all('.site-tab'))b.disabled=running;
-    for(const id of ['depth','file','example','clear-input','input','analyze-variation'])$(id).disabled=running;
+    for(const id of ['depth','file','example','clear-input','input','analyze-variation','analysis-engine','setting-engine'])$(id).disabled=running;
     if(running){variation=null;selectedSquare=null;}
     decorateBoard();
     $('explore').disabled=running;$('toggle-import').disabled=running;
@@ -627,7 +629,7 @@
     analysis:['Game analysis','Review your games, find the turning points, and explore better moves.','Analysis board'],
     editor:['Position editor','Create a custom chess position and send it to the engine.','Position setup'],
     play:['Play chess','Challenge a computer or a friend on the same device.','Game board'],
-    online:['Online play','Find a ranked opponent.','Online chessboard'],
+    online:['Play chess','Find a ranked opponent.','Online chessboard'],
     training:['Training','Practice critical moves from your games or memorize opening lines.','Training board'],
     library:['Your library','Open your saved analyses without running the engine again.',''],
     account:['Your account','Create a profile and track your online Elo ratings.',''],
@@ -636,6 +638,7 @@
     learn:['Learn chess','Build a foundation and practice key ideas.',''],
     settings:['Settings','Make the workspace your own.','']
   };
+  let lastPlayPage=safeRead('chessalytic.play-mode','play')==='online'?'online':'play';
   function switchPage(next){
     if(running&&next!==page){notify('Stop or finish the current analysis first.');return;}
     if(next==='owner'&&!isOwner())next='home';
@@ -644,9 +647,9 @@
     if(page==='owner'&&next!=='owner')ownerLeave();
     if(page==='play'&&next!=='play'){pauseClock();stopBot();persistPlay();}if(page==='online'&&next!=='online')onlineLeave();
     document.body.classList.remove('focus-board');$('board-focus').setAttribute('aria-pressed','false');closeMore();
-    page=next;document.body.dataset.page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
-    all('.site-tab').forEach(b=>{const active=b.dataset.page===next;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-    $('more-toggle').classList.toggle('active',['online','account','dashboard','editor','library','learn','settings'].includes(next));
+    page=next;const playing=next==='play'||next==='online';show('play-route-switch',playing);if(playing){lastPlayPage=next;safeWrite('chessalytic.play-mode',next);all('#play-route-switch button').forEach(b=>{const active=b.dataset.openPage===next;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});}document.body.dataset.page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
+    all('.site-tab').forEach(b=>{const active=b.dataset.page===next||next==='online'&&b.dataset.page==='play';b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+    $('more-toggle').classList.toggle('active',['account','dashboard','editor','library','learn','settings'].includes(next));
     for(const name of Object.keys(pageInfo)){show(name+'-panel',name===next);$(name+'-panel').classList.toggle('page-enter',name===next&&pageChanged);}
     text('page-title',pageInfo[next][0]);text('page-description',pageInfo[next][1]);text('board-title',pageInfo[next][2]);
     $('workspace').classList.toggle('library-view',['library','dashboard','learn','settings','account','owner'].includes(next));
@@ -660,7 +663,7 @@
     if(next==='online')onlineEnter();if(next==='account')accountRefresh();if(next==='owner')ownerEnter();ownerFab();if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
     if(location.hash!=='#'+next)history.replaceState(null,'','#'+next);if(pageChanged)window.scrollTo?.(0,0);
   }
-  all('.site-tab').filter(b=>b.dataset.page).forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
+  all('.site-tab').filter(b=>b.dataset.page).forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page==='play'?lastPlayPage:b.dataset.page)));
   document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();switchPage('home');});
   all('[data-open-page]').forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.openPage)));
   window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(h.startsWith('online?room='))onlineInvite(h.slice(12));else switchPage(h);});
@@ -682,7 +685,7 @@
     if(page!=='analysis'||variation)return;
     const S=session, fen=S?S.fens[ply]:positionSession?.fen, E=S?S.E[ply]:positionSession?.E;
     if(!fen||!E)return;
-    text('position-depth','Depth '+(S?S.depth:positionSession.depth));setBoardEvaluation(fen,E);
+    text('position-depth','SF '+((S||positionSession).engineVersion||'18')+' · Depth '+(S||positionSession).depth);setBoardEvaluation(fen,E);
     let h='<div class="insight-eval"><strong>'+esc(evalLabel(fen,E))+'</strong><span class="meta">'+sideName(fen.split(' ')[1])+' to move · White perspective</span></div>';
     if(S&&ply>0){
       const m=S.moves[ply-1],r=S.res[ply-1],A=S.E[ply-1],before=m.before,best=A.lines[0],bestSan=best?uciSan(before,best.pv[0]):null;
@@ -1039,8 +1042,8 @@
   listen('play-review','click',()=>{if(!playState)return;const pgn=playState.game.pgn();switchPage('analysis');els.input.value=pgn;setImportOpen(true);selectTools('Import');showMsg('Game loaded. Select Analyze game.',true);});
   /* ---------- saved reviews / exports ---------- */
   function getSaved(){const data=safeRead(storageKey,[]);return Array.isArray(data)?data.filter(x=>x&&x.id&&(x.type==='pgn'||x.type==='fen')):[];}
-  function saveReview(){if(running)return;if(!session&&!positionSession)return;const S=session||positionSession;let name=session?((S.headers.White&&S.headers.White!=='?'?S.headers.White:'White')+' vs '+(S.headers.Black&&S.headers.Black!=='?'?S.headers.Black:'Black')):'Custom position';let list=getSaved(),existing=list.find(x=>x.data.input===S.input&&x.data.depth===S.depth);if(existing){notify('This review is already saved.');return;}list.unshift({id:Date.now().toString(36),name,type:session?'pgn':'fen',date:Date.now(),data:S});if(!safeWrite(storageKey,list)){notify('Could not save: browser storage may be full.');return;}notify('Review saved to your library.');}
-  function renderLibrary(){renderPlayHistory();saved=getSaved();text('library-count',saved.length+' saved');const q=$('library-search').value.trim().toLowerCase();saved=saved.filter(x=>x.name.toLowerCase().includes(q));$('library-list').innerHTML=saved.length?saved.map(x=>'<div class="library-item"><button class="text-btn open-saved" data-open="'+esc(x.id)+'"><strong>'+esc(x.name)+'</strong><small>'+esc(new Date(x.date).toLocaleDateString())+' · Depth '+esc(x.data.depth)+' · '+(x.type==='pgn'?x.data.moves.length+' half-moves':'Position')+'</small></button><button class="secondary" data-delete="'+esc(x.id)+'" aria-label="Delete '+esc(x.name)+'">Delete</button></div>').join(''):'<p class="empty-text">No saved reviews yet. Analyze a game or position, then select Save to library.</p>';}
+  function saveReview(){if(running)return;if(!session&&!positionSession)return;const S=session||positionSession;let name=session?((S.headers.White&&S.headers.White!=='?'?S.headers.White:'White')+' vs '+(S.headers.Black&&S.headers.Black!=='?'?S.headers.Black:'Black')):'Custom position';let list=getSaved(),existing=list.find(x=>x.data.input===S.input&&x.data.depth===S.depth&&(x.data.engineVersion||'18')===(S.engineVersion||'18'));if(existing){notify('This review is already saved.');return;}list.unshift({id:Date.now().toString(36),name,type:session?'pgn':'fen',date:Date.now(),data:S});if(!safeWrite(storageKey,list)){notify('Could not save: browser storage may be full.');return;}notify('Review saved to your library.');}
+  function renderLibrary(){renderPlayHistory();saved=getSaved();text('library-count',saved.length+' saved');const q=$('library-search').value.trim().toLowerCase();saved=saved.filter(x=>x.name.toLowerCase().includes(q));$('library-list').innerHTML=saved.length?saved.map(x=>'<div class="library-item"><button class="text-btn open-saved" data-open="'+esc(x.id)+'"><strong>'+esc(x.name)+'</strong><small>'+esc(new Date(x.date).toLocaleDateString())+' · SF '+esc(x.data.engineVersion||'18')+' · Depth '+esc(x.data.depth)+' · '+(x.type==='pgn'?x.data.moves.length+' half-moves':'Position')+'</small></button><button class="secondary" data-delete="'+esc(x.id)+'" aria-label="Delete '+esc(x.name)+'">Delete</button></div>').join(''):'<p class="empty-text">No saved reviews yet. Analyze a game or position, then select Save to library.</p>';}
   listen('library-list','click',e=>{const open=e.target.closest('[data-open]'),del=e.target.closest('[data-delete]');if(del){if(!confirm('Delete this saved review?'))return;const list=getSaved().filter(x=>x.id!==del.dataset.delete);if(!safeWrite(storageKey,list))notify('Could not update library.');renderLibrary();}if(open){const x=getSaved().find(x=>x.id===open.dataset.open);if(!x)return;try{if(x.type==='pgn'){session=x.data;positionSession=null;ply=0;buildReport();buildMoveList();switchPage('analysis');afterPgn();}else{positionSession=x.data;session=null;switchPage('analysis');els.report.innerHTML='<h2>Position evaluation</h2><div class="big">'+esc(evalLabel(positionSession.fen,positionSession.E))+'</div><p class="meta">Saved position · depth '+esc(positionSession.depth)+'</p>';show('report',false);afterFen();}els.input.value=x.data.input;els.depth.value=String(x.data.depth);notify('Saved review opened.');}catch(err){notify('This saved review could not be opened.');}}});
   listen('save-game','click',saveReview);listen('print-report','click',()=>window.print());
   function download(filename,value){let a=document.createElement('a');let url=URL.createObjectURL(new Blob([value],{type:'text/plain;charset=utf-8'}));a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -1057,6 +1060,7 @@
   listen('export-annotated','click',()=>{if(!session)return;try{let g=new Chess(session.fens[0]);for(const [k,v] of Object.entries(session.headers||{}))if(typeof v==='string')g.setHeader(k,v);session.moves.forEach((m,i)=>{moveUci(g,uci(m));const r=session.res[i],best=session.E[i].lines[0]?.pv[0];g.setComment((RBY[r.key]?.label||'Reviewed')+'; evaluation '+evalLabel(session.fens[i+1],session.E[i+1])+(best?'; suggested '+uciSan(session.fens[i],best):'')+'.');});download('chessalytic-annotated.pgn',g.pgn());}catch(e){notify('Could not export annotated PGN.');}});
   listen('setting-theme','change',()=>{document.documentElement.dataset.theme=$('setting-theme').value;safeWrite('chessalytic.theme',$('setting-theme').value);textTheme();});
   for(const [id,k] of [['setting-board','board'],['setting-accent','accent'],['setting-legal','legal'],['setting-motion','motion'],['setting-volume','volume'],['setting-depth','depth']])listen(id,'change',()=>{const e=$(id);prefs[k]=k==='legal'||k==='motion'?e.checked:k==='volume'||k==='depth'?+e.value:e.value;applyPrefs();if(k==='depth')els.depth.value=String(prefs.depth);if(k==='volume')sound();});
+  for(const id of ['setting-engine','analysis-engine'])listen(id,'change',()=>{if(running){applyPrefs();return;}prefs.engine=$(id).value==='19'?'19':'18';if(engine&&engine.version!==prefs.engine){engine.w.terminate();engine=null;}applyPrefs();});
   listen('setting-sound','change',()=>{soundEnabled=$('setting-sound').checked;safeWrite('chessalytic.sound',soundEnabled);updateSound();sound();});
   listen('reset-prefs','click',()=>{prefs={...defaultPrefs};document.documentElement.dataset.theme='dark';safeWrite('chessalytic.theme','dark');soundEnabled=true;safeWrite('chessalytic.sound',true);updateSound();textTheme();applyPrefs();els.depth.value=String(prefs.depth);renderSettings();notify('Preferences restored.');});
   listen('export-data','click',()=>download('chessalytic-data.json',JSON.stringify({version:2,preferences:prefs,theme:document.documentElement.dataset.theme,sound:soundEnabled,progress,reviews:getSaved(),history:playHistory(),active:safeRead(activeKey,null)},null,2)));
@@ -1478,6 +1482,7 @@
     if(page==='online'){onlineRender(moved||newRoom);if(room.status==='active'&&prior?.status!=='active')selectTools('Game');}
     return true;
   }
+  function syncMatchDialog(id,open){const d=$(id);if(!open){if(d.open)d.close();return;}if(!d.open){const promotion=$('promotion-dialog');if(promotion.open){promotion.returnValue='cancel';promotion.close();}d.showModal();}}
   function onlineRender(forceBoard=false){
     const cred=onlineCred,s=onlineState,hasRoom=!!cred,active=s?.status==='active',done=s?.status==='ended',waiting=s?.status==='waiting',cancelled=s?.status==='cancelled',pending=active&&s.funState==='pending';
     show('online-setup',!hasRoom);show('online-room',hasRoom);rankRender();show('online-game',!!(active||done));
@@ -1494,16 +1499,25 @@
     }
     const sandbox=!!s?.sandbox&&s.funState!=='declined';
     show('sandbox-game-notice',sandbox&&!pending);if(sandbox)text('sandbox-game-action',(s.paused?'Clocks paused · ':'')+(s.lastAction||'Unrated game'));
-    show('fun-invitation',!!pending);
-    if(pending){text('fun-invite-title',s.funOwner?'Rated game conceded':'You won the rated game!');text('fun-invite-text',s.funOwner?'Your opponent can choose to continue. Your rated loss is recorded.':'Bloomxd conceded the rated game. Your win and rating change are recorded. If you accept, the same board continues unrated with owner-controlled positions and clocks. You can leave at any time.');show('fun-accept',!s.funOwner);$('fun-accept').disabled=onlineBusy||!onlineConnected;$('fun-decline').disabled=onlineBusy||!onlineConnected;}
+    const invite=!!(pending&&!s.funOwner&&page==='online'&&!document.hidden&&!onlineExpired);
+    const draw=!!(active&&!pending&&s.drawOffer&&s.drawOffer!==s.side&&page==='online'&&!document.hidden&&!onlineExpired);
+    show('fun-owner-waiting',!!(pending&&s.funOwner));$('fun-owner-cancel').disabled=onlineBusy||!onlineConnected;
+    if(invite){
+      text('fun-invite-text','Your opponent conceded the rated game. Your win and rating change are recorded. Continue the same board in unrated Fun mode with owner-controlled positions and clocks, or end the game. You can leave at any time.');
+      show('fun-invite-rating',s.ratingDelta!=null);if(s.ratingDelta!=null)text('fun-invite-rating',(s.ratingDelta>=0?'+':'')+s.ratingDelta+' Elo · '+s.newRating+' rated Elo');
+      $('fun-accept').disabled=onlineBusy||!onlineConnected;$('fun-decline').disabled=onlineBusy||!onlineConnected;
+      show('fun-invite-reconnect',!onlineConnected);$('fun-invite-reconnect').disabled=onlineBusy;
+      const err=!onlineConnected?'Connection interrupted. Reconnect to answer.':'';text('fun-invite-error',err);show('fun-invite-error',!!err);
+    }
+    show('draw-reconnect',!onlineConnected);$('draw-reconnect').disabled=onlineBusy;
+    syncMatchDialog('fun-invitation',invite);syncMatchDialog('online-draw-panel',draw);
     show('ranked-rating-result',!!(s?.ranked&&s.ratingDelta!=null));if(s?.ranked&&s.ratingDelta!=null){text('ranked-result-label',s.funState?'Official rated result · '+(s.funOwner?'Loss':'Win'):'Rating change');text('ranked-rating-result-value',s.newRating+' Elo · '+(s.ratingDelta>=0?'+':'')+s.ratingDelta);}
     if(active||done){
       text('online-your-side','You · '+sideName(s.side));
       const mine=active&&!pending&&s.turn===s.side,status=done?s.result:pending?'Rated result recorded · awaiting decision':!onlineConnected?'Connection interrupted — reconnecting':onlineBusy?'Synchronizing…':mine?'Your turn'+(onlineGame?.isCheck()?' · Check':''):'Waiting for '+sideName(s.turn);
       if($('online-turn').textContent!==status)text('online-turn',status);$('online-turn').dataset.state=done?'done':mine&&onlineConnected?'mine':'other';
       const startParts=(s.startFen||START_FEN).split(' '),startPly=(Number(startParts[5])-1)*2+(startParts[1]==='b'?1:0);const movesText=onlineGame?.history().map((m,i)=>{const ply=startPly+i;return (ply%2===0?Math.floor(ply/2)+1+'. ':i===0?Math.floor(ply/2)+1+'... ':'')+m;}).join(' ')||'No moves yet';if($('online-moves').textContent!==movesText)text('online-moves',movesText);
-      const theirs=active&&!pending&&s.drawOffer&&s.drawOffer!==s.side;show('online-draw-panel',!!theirs);
-      if(theirs)text('online-draw-message','Your opponent offered a draw.');
+
       $('online-offer-draw').disabled=!active||pending||onlineBusy||!onlineConnected||!!s.drawOffer;$('online-offer-draw').textContent=s.drawOffer===s.side?'Draw offered':'Offer draw';
       for(const id of ['online-resign','online-accept-draw','online-decline-draw'])$(id).disabled=!active||pending||onlineBusy||!onlineConnected;
       $('online-resign').textContent=s.funState==='accepted'?'Leave Fun game':'Resign';$('online-export').disabled=!done;$('online-review').disabled=!done;show('online-finish',!!done);
@@ -1570,7 +1584,7 @@
     if(onlineState)setFlipped(onlineState.side==='b');else setFlipped(false);
     onlineRender(true);if(onlineCred){if(onlineExpired&&!onlineCred.ranked)onlineConnection('Unavailable','offline');else onlineReconnect();}else{onlineHealth();rankEnter();}
   }
-  function onlineLeave(){$('fun-password').value='';funNotice('');onlineClearTimer();rankClear();if(!onlineCred&&(rankQueue||rankBusy)){if(rankBusy)rankCancelOnLeave=true;else rankRequest('rank_cancel');}}
+  function onlineLeave(){syncMatchDialog('fun-invitation',false);syncMatchDialog('online-draw-panel',false);$('fun-password').value='';funNotice('');onlineClearTimer();rankClear();if(!onlineCred&&(rankQueue||rankBusy)){if(rankBusy)rankCancelOnLeave=true;else rankRequest('rank_cancel');}}
   const funPresets={start:START_FEN,rook:'8/5pk1/6p1/8/3R4/6P1/5PK1/8 w - - 0 1',queen:'8/5pk1/6p1/8/3Q4/6P1/5PK1/8 b - - 0 1',opening:'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',knights:'4k3/ppp2ppp/2n2n2/8/8/2N2N2/PPP2PPP/4K3 w - - 0 1',pawns:'8/pp4kp/8/8/8/8/PP4KP/8 w - - 0 1'};
   let funAuthUntil=0,funAuthChecked='',funAuthBusy=false;
   function funNotice(msg='',kind='info'){text('fun-game-notice',msg);$('fun-game-notice').dataset.kind=kind;show('fun-game-notice',!!msg);}
@@ -1607,6 +1621,8 @@
     if(ok)funNotice(onlineState?.lastAction||'Updated');onlineFunRender();
   }
   listen('fun-concede','click',()=>{if(confirm('Concede this rated game? Your opponent gets the rated win, and can accept or decline an unrated continuation.'))funAction('fun_offer');});
+  for(const id of ['fun-invitation','online-draw-panel'])listen(id,'cancel',e=>e.preventDefault());
+  listen('fun-invite-reconnect','click',onlineReconnect);listen('draw-reconnect','click',onlineReconnect);listen('fun-owner-cancel','click',()=>onlineDo('fun_decline'));
   listen('fun-accept','click',()=>onlineDo('fun_accept'));listen('fun-decline','click',()=>onlineDo('fun_decline'));listen('fun-cancel-offer','click',()=>onlineDo('fun_decline'));
   listen('fun-preset','change',()=>show('fun-fen',$('fun-preset').value==='custom'));
   listen('fun-position-apply','click',()=>{const key=$('fun-preset').value,choices=['rook','queen','opening','knights','pawns'];const fen=key==='custom'?$('fun-fen').value.trim():key==='random'?funPresets[choices[Math.floor(Math.random()*choices.length)]]:funPresets[key];if(fen&&confirm('Replace the board and clear the moves for both players?'))funAction('sandbox_position',{fen});});

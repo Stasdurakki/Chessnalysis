@@ -6,7 +6,7 @@ Chessalytic is a free chess analysis and training platform. Review your games, u
 
 ### Game analysis
 - Import PGN games or FEN positions.
-- Explore Stockfish engine lines, move classifications, accuracy estimates, evaluation graphs and critical moments.
+- Choose between Stockfish 18 and Stockfish 19 single-threaded WebAssembly engines in analysis or settings. Explore engine lines, move classifications, accuracy estimates, evaluation graphs and critical moments.
 - Review opening, middlegame and endgame performance.
 - Export annotated PGN files and printable reports.
 
@@ -14,14 +14,14 @@ Chessalytic is a free chess analysis and training platform. Review your games, u
 - Play against computer opponents of different approximate strengths, or against another player on the same device.
 - Choose Bullet, Blitz, Rapid, Classical or untimed games.
 - Resume unfinished games and review completed games in your library.
-- Find opponents through ranked online matchmaking. Server-validated chess moves, synchronized clocks, draw offers, resignation and reconnecting are supported. Online games use a server connection and continue while a player is away.
+- Switch between computer/local play and ranked online matchmaking from a single Play menu. Server-validated chess moves, synchronized clocks, draw offers, resignation and reconnecting are supported. Online games use a server connection and continue while a player is away.
 
 ### Accounts and ratings
 - Optional pseudonymous accounts with username/password sign-in and a private generated recovery key, without email addresses. Existing key-only accounts can add a password while retaining their ratings.
 - Separate Bullet, Blitz, Rapid and Classical Elo ratings beginning at 1000, with server-tracked game counts and results. Ratings update in ranked matchmaking; local, computer and opt-in Fun continuations are unrated. Ranked matchmaking pairs signed-in players by time control and rating.
 
 - Permanent public player numbers are assigned in registration order. Reserved owner identity #777 is bound to the designated account. Public numbers are identifiers, not login credentials.
-- Authenticated online players display their username and account identity in online games; the owner can choose a chess-piece flair, name color and effect. The password-locked owner dashboard provides platform statistics, a searchable player directory, rating and match details, reversible ranked suspensions with private persistent account notices, maintenance controls, public announcements, and an action audit log without exposing authentication secrets. The owner may save a clearly labeled server-stored Owner Elo, independent of competitive rating and rank calculations. During a ranked match the owner can concede the official game and offer an optional unrated continuation of the same position. The opponent keeps their rated win regardless of their choice. After consent, shared position presets, FEN, move takebacks, and clock modifications are available; the continuation cannot change either competitive rating.
+- Authenticated online players display their username and account identity in online games; the owner can choose a chess-piece flair, name color and effect. The password-locked owner dashboard provides platform statistics, a searchable player directory, rating and match details, reversible ranked suspensions with private persistent account notices, maintenance controls, public announcements, and an action audit log without exposing authentication secrets. The owner may save a clearly labeled server-stored Owner Elo, independent of competitive rating and rank calculations. During a ranked match the owner can concede the official game and offer an optional unrated continuation of the same position. The opponent receives a popup with the recorded rating change and keeps their rated win regardless of their choice. Draw offers also appear as popups. After consent, shared position presets, FEN, move takebacks, and clock modifications are available; the continuation cannot change either competitive rating.
 
 ### Training
 - Solve legally verified mate puzzles, with mirrored and color-swapped variations.
@@ -32,7 +32,7 @@ Chessalytic is a free chess analysis and training platform. Review your games, u
 ### Workspace
 - A home hub with a daily puzzle, featured opening, quick-play controls and recent activity.
 - A position editor, chess fundamentals, saved-review library and local progress dashboard.
-- Customizable board colors, accent colors, sound, optional piece animations and light/dark themes.
+- Customizable board colors, accent colors, sound, optional piece animations and light/dark themes. Phones use a dismissible tools sheet; larger screens keep controls beside the board.
 
 ## Privacy
 
@@ -44,4 +44,4 @@ Move classifications, accuracy estimates, puzzle difficulty and computer ratings
 
 ## Credits
 
-Chessalytic uses [Stockfish.js](https://github.com/nmrugg/stockfish.js) (GPL-3.0), [chess.js](https://github.com/jhlywa/chess.js) and the [Lichess chess-openings](https://github.com/lichess-org/chess-openings) dataset (CC0). The existing engine and chess-rules bundles are retained under their upstream licenses.
+Chessalytic uses [Stockfish.js](https://github.com/nmrugg/stockfish.js) (GPL-3.0), [chess.js](https://github.com/jhlywa/chess.js) and the [Lichess chess-openings](https://github.com/lichess-org/chess-openings) dataset (CC0). The existing engine and chess-rules bundles are retained under their upstream licenses. Stockfish 19 is the unmodified [Stockfish.js v19.0.2 Lite Single release](https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2); its [corresponding source](https://github.com/nmrugg/stockfish.js/tree/v19.0.2) and [GPL-3.0 license](Stockfish-LICENSE.txt) are available. Stockfish 18 remains the default analysis engine and is used by computer opponents.

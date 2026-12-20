@@ -334,3 +334,51 @@ body.has-suspension .mobile-tools{top:var(--suspension-height,0px)}
 #account-display-name .owner-elo-mark{font-size:12px}
 #online-fun-card .fun-input select{width:100%}
 @media(max-width:680px){#online-panel .online-player-summary{margin:4px 0}#online-fun-card .fun-clock-grid{grid-template-columns:1fr 1fr}.owner-elo-mark{font-size:9px}}
+
+/* One Play destination; online and local modes retain their own game state. */
+.play-route-switch{max-width:540px;margin:0 0 14px;display:flex;gap:5px;padding:5px;border-radius:12px}
+.play-route-switch button{min-height:42px;padding:10px 12px;font-size:13px}
+.play-route-switch button.active{box-shadow:inset 0 -2px var(--accent);font-weight:750}
+.engine-label b{font-weight:inherit}
+.mobile-tools-dock,.mobile-tools-backdrop,.mobile-sheet-head{display:none}
+/* Offer dialogs live in the top layer, not in the tools panel or page flow. */
+.match-dialog{width:min(440px,calc(100% - 30px));max-height:calc(100dvh - 32px);overflow:auto;border:1px solid color-mix(in srgb,var(--accent) 50%,var(--line));border-radius:20px;padding:25px;background:var(--panel);color:var(--fg);box-shadow:0 18px 75px #0008;margin:auto;text-align:center;overscroll-behavior:contain}
+.match-dialog[open]{display:grid;gap:12px;animation:match-pop .2s ease-out}
+.match-dialog::backdrop{background:#070a11bb;backdrop-filter:blur(4px)}
+.match-dialog h2{margin:0;font-size:clamp(20px,5vw,25px);letter-spacing:-.02em}
+.match-dialog p{color:var(--muted);font-size:14px;line-height:1.6;margin:0}
+.match-dialog-symbol{display:grid;place-items:center;justify-self:center;border-radius:18px;width:58px;height:58px;background:color-mix(in srgb,var(--accent) 15%,var(--field));border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));color:var(--accent);font-size:32px;font-weight:800}
+.match-dialog-rating{color:#70c9a3;font-size:14px;font-weight:750;background:color-mix(in srgb,#70c9a3 11%,var(--field));border:1px solid #70c9a355;border-radius:9px;padding:10px}
+.match-dialog-actions{display:grid;gap:8px;margin-top:4px}
+.match-dialog-actions button{width:100%;min-height:44px;justify-content:center}
+@keyframes match-pop{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+@media screen and (max-width:680px){
+  /* Keep the document scrollable. Controls are an overlay, never a long second column under the board. */
+  body:has(.workspace.mobile-active:not([hidden])) .wrap{padding-bottom:calc(148px + env(safe-area-inset-bottom,0px))}
+  .workspace.mobile-active:not(.tools-sheet-open) .side-column{display:none!important}
+  .workspace.mobile-active .mobile-tools-dock:not([hidden]){display:flex;position:fixed;left:8px;right:8px;bottom:calc(62px + env(safe-area-inset-bottom,0px));z-index:24;gap:4px;padding:5px;overflow:auto;scrollbar-width:none;background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:0 -5px 25px #0002}
+  .mobile-tools-dock button{flex:1 0 auto;min-height:44px;min-width:48px;padding:9px 10px;white-space:nowrap;background:var(--field);border:1px solid var(--line);border-radius:8px;color:var(--fg);font-size:12px;font-weight:750;cursor:pointer}
+  .mobile-tools-dock button.active{background:color-mix(in srgb,var(--accent) 14%,var(--field));border-color:var(--accent);color:var(--accent)}
+  .workspace.mobile-active .mobile-tools-backdrop:not([hidden]){display:block;position:fixed;inset:0;z-index:28;border:0;background:#080c16a6;cursor:pointer}
+  .workspace.mobile-active.tools-sheet-open .side-column{position:fixed;bottom:calc(122px + env(safe-area-inset-bottom,0px));left:8px;right:8px;width:auto;max-height:min(70dvh,650px);z-index:32;display:flex!important;flex-direction:column;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px;overflow:hidden;box-shadow:0 -12px 48px #0006;animation:tools-rise .2s ease-out}
+  .workspace.mobile-active.tools-sheet-open .mobile-tools-dock:not([hidden]){z-index:34}
+  .mobile-sheet-head{display:flex;align-items:center;justify-content:space-between;padding:0 5px 3px;flex:none;font-size:16px;font-weight:750}
+  .mobile-sheet-head button{font-size:23px;min-height:38px;min-width:38px;line-height:1}
+  .workspace.mobile-active .mobile-tools{display:none!important}
+  .workspace.mobile-active.tools-sheet-open .page-panel:not([hidden]){display:flex;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0;gap:8px;scrollbar-width:thin}
+  .workspace.mobile-active.tools-sheet-open .page-panel>.card{flex:none;padding:12px;margin:0}
+  body:has(.workspace.mobile-active.tools-sheet-open) .owner-fab{display:none}
+  body:has(.workspace.mobile-active:not([hidden])) .owner-fab{bottom:calc(128px + env(safe-area-inset-bottom,0px))}
+  body.focus-board .workspace.mobile-active .mobile-tools-dock{display:none!important}
+  body.focus-board:has(.workspace.mobile-active) .wrap{padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))}
+  .play-route-switch{position:relative;z-index:29;margin-bottom:12px;max-width:100%}
+  @keyframes tools-rise{from{transform:translateY(16px);opacity:.65}to{transform:none;opacity:1}}
+}
+@media screen and (max-width:680px) and (max-height:500px){
+  .workspace.mobile-active.tools-sheet-open .side-column{bottom:calc(62px + env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 80px)}
+  .workspace.mobile-active.tools-sheet-open .mobile-tools-dock:not([hidden]){z-index:24}
+  .workspace.mobile-active.tools-sheet-open .mobile-tools{display:flex!important;position:static;flex:none;margin:0}
+}
+@media(prefers-reduced-motion:reduce){.match-dialog,.workspace.mobile-active.tools-sheet-open .side-column{animation:none!important}}
+:root[data-motion=off] .match-dialog,:root[data-motion=off] .workspace.mobile-active.tools-sheet-open .side-column{animation:none!important}
+@media print{.mobile-tools-dock,.mobile-tools-backdrop,.mobile-sheet-head,.play-route-switch{display:none!important}.workspace.mobile-active .side-column{display:block!important;position:static!important;max-height:none!important;overflow:visible!important}.workspace.mobile-active .page-panel:not([hidden]){overflow:visible!important}}
