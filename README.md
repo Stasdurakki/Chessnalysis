@@ -21,7 +21,7 @@ Chessalytic is a free chess analysis and training platform. Review your games, u
 - Separate Bullet, Blitz, Rapid and Classical Elo ratings beginning at 1000, with server-tracked game counts and results. Ratings update in ranked matchmaking; private, local and computer games are unrated. Ranked matchmaking pairs signed-in players by time control and rating.
 
 - Permanent public player numbers are assigned in registration order. Reserved owner identity #777 is bound to the designated account. Public numbers are identifiers, not login credentials.
-- Authenticated online players display their username and account identity in ranked and private games; the owner can choose a chess-piece flair, name color and effect. The password-locked owner dashboard provides platform statistics, a searchable player directory, rating and match details, reversible ranked suspensions, maintenance controls, public announcements, and an action audit log without exposing authentication secrets.
+- Authenticated online players display their username and account identity in ranked and private games; the owner can choose a chess-piece flair, name color and effect. The password-locked owner dashboard provides platform statistics, a searchable player directory, rating and match details, reversible ranked suspensions with private persistent account notices, maintenance controls, public announcements, and an action audit log without exposing authentication secrets. The owner can host invite-only, explicitly opt-in unrated sandbox games with shared position presets or FEN, cosmetic Elo, and clock adjustments. Sandbox changes never affect ranked ratings or ordinary games.
 
 ### Training
 - Solve legally verified mate puzzles, with mirrored and color-swapped variations.
@@ -40,7 +40,7 @@ Chess analysis runs using Stockfish on the device. Reviews, local game history, 
 
 ## About engine results
 
-Move classifications, accuracy estimates, puzzle difficulty and computer ratings are approximate rather than official ratings. Deep analysis may take considerable time. The puzzle library contains composed chess positions and the daily challenge rotates through a finite verified collection. Local game clocks pause when leaving the play workspace or hiding the tab; online clocks do not pause. Timeout adjudication and automatic repetition/draw rules are simplified. Online play supports private invite rooms and ranked matchmaking, with near-real-time updates via polling. Public matchmaking is available for signed-in accounts. Anti-cheat detection is not available yet. Ratings change only in server-verified ranked games.
+Move classifications, accuracy estimates, puzzle difficulty and computer ratings are approximate rather than official ratings. Deep analysis may take considerable time. The puzzle library contains composed chess positions and the daily challenge rotates through a finite verified collection. Local game clocks pause when leaving the play workspace or hiding the tab; ordinary online clocks do not pause; opted-in sandbox games support host-controlled clock pauses. Timeout adjudication and automatic repetition/draw rules are simplified. Online play supports private invite rooms and ranked matchmaking, with near-real-time updates via polling. Public matchmaking is available for signed-in accounts. Anti-cheat detection is not available yet. Ratings change only in server-verified ranked games.
 
 ## Credits
 

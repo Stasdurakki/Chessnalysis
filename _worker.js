@@ -1,7 +1,7 @@
-import {publicSiteStatus} from './_owner.js';
+import {publicSiteStatus,accountSuspension} from './_owner.js';
 import {ROOM_ID_TABLE,roomIdentities} from './_identity.js';
 import {matchAction,settleAccountRanked} from './_matchmaking.js';
-import {accountAction,accountSchema,signedInAccount} from './_accounts.js';
+import {accountAction,accountSchema,signedInAccount,unlockedOwner} from './_accounts.js';
 /* Chessalytic online play — Pages advanced-mode Worker. */
 const window={};
 (()=>{var is=Object.defineProperty;var rs=(f,t,e)=>t in f?is(f,t,{enumerable:!0,configurable:!0,writable:!0,value:e}):f[t]=e;var y=(f,t,e)=>rs(f,typeof t!="symbol"?t+"":t,e);function ns(f){return f!==null?{comment:f,variations:[]}:{variations:[]}}function os(f,t,e,s,r){let n={move:f,variations:r};return t&&(n.suffix=t),e&&(n.nag=e),s!==null&&(n.comment=s),n}function as(...f){let[t,...e]=f,s=t;for(let r of e)r!==null&&(s.variations=[r,...r.variations],r.variations=[],s=r);return t}function ls(f,t){if(t.marker&&t.marker.comment){let e=t.root;for(;;){let s=e.variations[0];if(!s){e.comment=t.marker.comment;break}e=s}}return{headers:f,root:t.root,result:(t.marker&&t.marker.result)??void 0}}function fs(f,t){function e(){this.constructor=f}e.prototype=t.prototype,f.prototype=new e}function V(f,t,e,s){var r=Error.call(this,f);return Object.setPrototypeOf&&Object.setPrototypeOf(r,V.prototype),r.expected=t,r.found=e,r.location=s,r.name="SyntaxError",r}fs(V,Error);function _e(f,t,e){return e=e||" ",f.length>t?f:(t-=f.length,e+=e.repeat(t),f+e.slice(0,t))}V.prototype.format=function(f){var t="Error: "+this.message;if(this.location){var e=null,s;for(s=0;s<f.length;s++)if(f[s].source===this.location.source){e=f[s].text.split(/\r\n|\n|\r/g);break}var r=this.location.start,n=this.location.source&&typeof this.location.source.offset=="function"?this.location.source.offset(r):r,c=this.location.source+":"+n.line+":"+n.column;if(e){var h=this.location.end,u=_e("",n.line.toString().length," "),g=e[r.line-1],d=r.line===h.line?h.column:g.length+1,A=d-r.column||1;t+=`
@@ -61,6 +61,12 @@ const SCHEMA=`CREATE TABLE IF NOT EXISTS chessalytic_rooms (
  turn_since INTEGER, draw_offer TEXT, result TEXT, outcome TEXT,
  version INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
 )`;
+const SANDBOX_SCHEMA=`CREATE TABLE IF NOT EXISTS ca_sandbox_rooms (
+ code TEXT PRIMARY KEY REFERENCES chessalytic_rooms(code) ON DELETE CASCADE,
+ owner_id TEXT NOT NULL, start_fen TEXT NOT NULL, fun_rating INTEGER NOT NULL DEFAULT 2777,
+ paused INTEGER NOT NULL DEFAULT 0, position_rev INTEGER NOT NULL DEFAULT 0,
+ last_action TEXT NOT NULL DEFAULT 'Sandbox created'
+)`;
 let schemaPromise=null;
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(message,status=400,extra={})=>json({ok:false,error:message,...extra},status);
@@ -70,15 +76,15 @@ function validCode(code){return typeof code==='string'&&/^[A-HJ-NP-Z2-9]{10}$/.t
 function validToken(t){return typeof t==='string'&&/^[0-9a-f]{64}$/.test(t);}
 async function tokenHash(token){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');}
 function hostCode(hash){return Array.from({length:10},(_,i)=>ALPHABET[parseInt(hash.slice(i*2,i*2+2),16)&31]).join('');}
-async function schema(db){if(!schemaPromise)schemaPromise=(async()=>{await db.prepare(SCHEMA).run();await db.prepare('CREATE INDEX IF NOT EXISTS chessalytic_rooms_expiry ON chessalytic_rooms(expires_at)').run();await db.prepare(ROOM_ID_TABLE).run();})().catch(e=>{schemaPromise=null;throw e;});await schemaPromise;}
-const readRoom=(db,code)=>db.prepare('SELECT * FROM chessalytic_rooms WHERE code = ?').bind(code).first();
+async function schema(db){if(!schemaPromise)schemaPromise=(async()=>{await db.prepare(SCHEMA).run();await db.prepare('CREATE INDEX IF NOT EXISTS chessalytic_rooms_expiry ON chessalytic_rooms(expires_at)').run();await db.prepare(ROOM_ID_TABLE).run();await db.prepare(SANDBOX_SCHEMA).run();})().catch(e=>{schemaPromise=null;throw e;});await schemaPromise;}
+const readRoom=(db,code)=>db.prepare('SELECT r.*,s.code AS sandbox_code,s.owner_id AS sandbox_owner_id,s.start_fen,s.fun_rating,s.paused,s.position_rev,s.last_action FROM chessalytic_rooms r LEFT JOIN ca_sandbox_rooms s ON s.code=r.code WHERE r.code = ?').bind(code).first();
 const colorOf=(r,h)=>r.host_hash===h?r.host_side:r.guest_hash===h?other(r.host_side):null;
 function view(r,h,now=Date.now()){
- return {code:r.code,side:colorOf(r,h),isHost:r.host_hash===h,status:r.status,control:r.control,moves:r.moves?r.moves.split(' '):[],turn:r.turn,whiteMs:r.white_ms,blackMs:r.black_ms,incrementMs:r.increment_ms,turnSince:r.turn_since,serverNow:now,drawOffer:r.draw_offer,result:r.result,outcome:r.outcome,version:r.version,expiresAt:r.expires_at};
+ return {code:r.code,side:colorOf(r,h),isHost:r.host_hash===h,status:r.status,control:r.control,moves:r.moves?r.moves.split(' '):[],turn:r.turn,whiteMs:r.white_ms,blackMs:r.black_ms,incrementMs:r.increment_ms,turnSince:r.turn_since,serverNow:now,drawOffer:r.draw_offer,result:r.result,outcome:r.outcome,version:r.version,expiresAt:r.expires_at,...(r.sandbox_code?{sandbox:true,startFen:r.start_fen,funRating:r.fun_rating,paused:!!r.paused,positionRev:r.position_rev,lastAction:r.last_action}:{})};
 }
 const reply=(r,h)=>json({ok:true,room:view(r,h)});
 function replay(r){
- const game=new Chess();
+ const game=new Chess(r.start_fen||undefined);
  if(r.moves)for(const u of r.moves.split(' '))game.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
  return game;
 }
@@ -105,7 +111,7 @@ async function settleClock(db,r,now){
  await cas(db,r,finishFields(r,draw?'1/2-1/2':winner==='w'?'1-0':'0-1',draw?'Draw on time · insufficient material':side(winner)+' wins on time',now,{[col]:0}));
  return await readRoom(db,r.code);
 }
-async function create(db,b,h){
+async function create(db,b,h,owner=null){
  if(!CONTROLS.has(b.control)||!['w','b','random'].includes(b.side))return error('Choose a valid time control and color.');
  const code=hostCode(h),now=Date.now();
  let row=await readRoom(db,code);
@@ -114,7 +120,11 @@ async function create(db,b,h){
  await db.prepare("DELETE FROM chessalytic_rooms WHERE code IN (SELECT code FROM chessalytic_rooms WHERE expires_at <= ? AND host_hash NOT LIKE 'acct:%' LIMIT 50)").bind(now).run();
  if(row&&row.expires_at<=now)await db.prepare('DELETE FROM chessalytic_rooms WHERE code = ? AND expires_at <= ?').bind(code,now).run();
  const [mins,inc]=b.control.split('+').map(Number),ms=mins?mins*60000:null,hostSide=b.side==='random'?(crypto.getRandomValues(new Uint8Array(1))[0]&1?'w':'b'):b.side;
- await db.prepare('INSERT OR IGNORE INTO chessalytic_rooms (code,host_hash,host_side,control,status,white_ms,black_ms,increment_ms,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(code,h,hostSide,b.control,'waiting',ms,ms,inc*1000,now,now+DAY).run();
+ const insert=db.prepare('INSERT OR IGNORE INTO chessalytic_rooms (code,host_hash,host_side,control,status,white_ms,black_ms,increment_ms,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(code,h,hostSide,b.control,'waiting',ms,ms,inc*1000,now,now+DAY);
+ if(owner){
+  // Insert both records together; an ordinary room can never be converted to a sandbox.
+  await db.batch([insert,db.prepare('INSERT OR IGNORE INTO ca_sandbox_rooms(code,owner_id,start_fen) SELECT code,?,? FROM chessalytic_rooms WHERE code=? AND host_hash=? AND created_at=? AND status=\'waiting\' AND changes()=1').bind(owner.id,new Chess().fen(),code,h,now)]);
+ }else await insert.run();
  row=await readRoom(db,code);
  return row?.host_hash===h?reply(row,h):error('Room could not be created. Try again.',409);
 }
@@ -127,7 +137,8 @@ async function queryRoom(db,b,h){
   if(b.action==='join'){
    if(c)return reply(await settleClock(db,r,now),h);
    if(r.status!=='waiting'||r.guest_hash)return error('This room is full or no longer available.',409);
-   const fields=updateFields(r,{guest_hash:h,status:'active',turn_since:r.white_ms==null?null:now},now);
+   if(r.sandbox_code&&b.sandboxConsent!==true)return error('This is an unrated sandbox. The host can change positions, clocks and cosmetic Elo. Join only if you agree.',409,{sandboxConsentRequired:true});
+   const fields=updateFields(r,{guest_hash:h,status:'active',turn_since:r.white_ms==null||r.paused?null:now},now);
    if(await cas(db,r,fields))return reply(await readRoom(db,code),h);
    continue;
   }
@@ -145,15 +156,15 @@ async function queryRoom(db,b,h){
   const game=replay(r);
   // All timing decisions use server time, not browser clocks.
   const clockCol=r.turn==='w'?'white_ms':'black_ms';
-  const clock=r.white_ms==null?{}:{[clockCol]:Math.max(0,r[clockCol]-Math.max(0,now-r.turn_since))};
+  const clock=r.white_ms==null?{}:{[clockCol]:Math.max(0,r[clockCol]-Math.max(0,now-(r.turn_since??now)))};
   if(b.action==='move'){
    if(c!==r.turn)return error('It is not your turn.',409,{room:view(r,h)});
    if(typeof b.from!=='string'||typeof b.to!=='string'||!/^[a-h][1-8]$/.test(b.from)||!/^[a-h][1-8]$/.test(b.to)||b.promotion!=null&&(!['q','r','b','n'].includes(b.promotion)))return error('Invalid move.');
    let m;try{m=game.move({from:b.from,to:b.to,promotion:b.promotion||undefined});}catch(e){return error('Illegal move.',400,{room:view(r,h)});}
    if(!m)return error('Illegal move.',400,{room:view(r,h)});
    const u=m.from+m.to+(m.promotion||''),moves=r.moves?r.moves+' '+u:u;
-   if(r.white_ms!=null)clock[clockCol]+=r.increment_ms;
-   fields=updateFields(r,{...clock,moves,turn:game.turn(),turn_since:r.white_ms==null?null:now,draw_offer:r.draw_offer===other(c)?null:r.draw_offer},now);
+   if(r.white_ms!=null&&!r.paused)clock[clockCol]+=r.increment_ms;
+   fields=updateFields(r,{...clock,moves,turn:game.turn(),turn_since:r.white_ms==null||r.paused?null:now,draw_offer:r.draw_offer===other(c)?null:r.draw_offer},now);
    if(game.isCheckmate())fields={...fields,...finishFields(r,c==='w'?'1-0':'0-1',side(c)+' wins by checkmate',now,clock)};
    else if(game.isDraw()||game.history().length>=1000)fields={...fields,...finishFields(r,'1/2-1/2',game.isStalemate()?'Draw by stalemate':game.isInsufficientMaterial()?'Draw · insufficient material':game.isThreefoldRepetition()?'Draw by repetition':game.history().length>=1000?'Draw · room move limit':'Draw by move rule',now,clock)};
   }else if(b.action==='resign'){
@@ -176,6 +187,51 @@ async function queryRoom(db,b,h){
  }
  return error('Room changed. Please try again.',409);
 }
+// The room's version guards both the metadata and board/clock changes.
+async function sandboxAction(db,b,h,owner){
+ if(!owner)return error('Unlock owner tools first.',403,{locked:true});
+ const code=String(b.code||'').toUpperCase();
+ if(!validCode(code))return error('Invalid sandbox code.');
+ const now=Date.now();
+ let r=await readRoom(db,code);
+ if(!r||r.expires_at<=now||!r.sandbox_code||r.sandbox_owner_id!==owner.id||r.host_hash!==h)return error('Owner sandbox access required.',403);
+ r=await settleClock(db,r,now);
+ if(!['active','waiting'].includes(r.status))return error('Create a new sandbox to continue.',409,{room:view(r,h)});
+ if(b.version!==r.version)return error('Sandbox changed. Refresh and try again.',409,{room:view(r,h)});
+ let fen=r.start_fen,rating=r.fun_rating,paused=r.paused,rev=r.position_rev,moves=r.moves,turn=r.turn,draw=r.draw_offer;
+ let white=r.white_ms,black=r.black_ms,label='';
+ if(white!=null&&r.status==='active'&&r.turn_since!=null){const elapsed=Math.max(0,now-r.turn_since);if(turn==='w')white=Math.max(0,white-elapsed);else black=Math.max(0,black-elapsed);}
+ if(b.action==='sandbox_position'){
+  let game;try{
+   if(typeof b.fen!=='string'||b.fen.length>120)throw Error();
+   game=new Chess(b.fen);
+   const opposite=game.turn()==='w'?'b':'w',king=game.board().flat().find(p=>p?.type==='k'&&p.color===opposite);
+   if(!king||game.isAttacked(king.square,game.turn())||game.isGameOver())throw Error();
+  }catch(e){return error('Choose a legal, playable FEN position.');}
+  fen=game.fen();moves='';turn=game.turn();draw=null;rev++;label='Host changed the position';
+ }else if(b.action==='sandbox_elo'){
+  if(!Number.isInteger(b.rating)||b.rating<100||b.rating>9999)return error('Choose a cosmetic Elo from 100 to 9999.');
+  rating=b.rating;label='Host updated Fun Elo';
+ }else if(b.action==='sandbox_time'){
+  if(white==null||!['w','b'].includes(b.side)||![-60000,-30000,-15000,15000,30000,60000].includes(b.delta))return error('Choose a timed game, player and time adjustment.');
+  const clamp=v=>Math.max(1000,Math.min(3600000,v));
+  if(b.side==='w')white=clamp(white+b.delta);else black=clamp(black+b.delta);
+  label='Host '+(b.delta>0?'added ':'removed ')+Math.abs(b.delta/1000)+'s '+(b.delta>0?'to ':'from ')+side(b.side);
+ }else if(b.action==='sandbox_pause'){
+  if(white==null)return error('This game is untimed.');
+  paused=paused?0:1;label=paused?'Host paused the clocks':'Host resumed the clocks';
+ }else if(b.action==='sandbox_reset_clocks'){
+  if(white==null)return error('This game is untimed.');
+  white=black=Number(r.control.split('+')[0])*60000;label='Host reset both clocks';
+ }else return error('Unknown sandbox action.');
+ const since=r.status==='active'&&white!=null&&!paused?now:null;
+ const result=await db.batch([
+  db.prepare('UPDATE ca_sandbox_rooms SET start_fen=?,fun_rating=?,paused=?,position_rev=?,last_action=? WHERE code=? AND owner_id=? AND EXISTS(SELECT 1 FROM chessalytic_rooms WHERE code=? AND version=?)').bind(fen,rating,paused,rev,label,code,owner.id,code,r.version),
+  db.prepare('UPDATE chessalytic_rooms SET moves=?,turn=?,white_ms=?,black_ms=?,turn_since=?,draw_offer=?,version=version+1,expires_at=? WHERE code=? AND version=?').bind(moves,turn,white,black,since,draw,now+2*DAY,code,r.version)
+ ]);
+ const fresh=await readRoom(db,code);
+ return Number(result[0].meta?.changes)===1&&Number(result[1].meta?.changes)===1?reply(fresh,h):error('Sandbox changed. Try again.',409,{room:view(fresh,h)});
+}
 export default {
  async fetch(request,env){
   const url=new URL(request.url);
@@ -195,7 +251,12 @@ export default {
     if(b.action==='account_me'){await schema(env.CHESS_DB);await settleAccountRanked(env.CHESS_DB,request,{readRoom,settleClock,view,queryRoom});}
     return await accountAction(env.CHESS_DB,request,b,env.AUTH_PEPPER);
    }
-   if(b.action==='site_status'){await accountSchema(env.CHESS_DB);return json({ok:true,site:await publicSiteStatus(env.CHESS_DB)});}
+   if(b.action==='site_status'){
+    if(origin!==url.origin)return error('Same-origin request required.',403);
+    await accountSchema(env.CHESS_DB);
+    const account=await signedInAccount(env.CHESS_DB,request);
+    return json({ok:true,site:await publicSiteStatus(env.CHESS_DB),suspension:await accountSuspension(env.CHESS_DB,account?.id)});
+   }
    await schema(env.CHESS_DB);
    if(b.ranked===true||typeof b.action==='string'&&b.action.startsWith('rank_')){
     if(origin!==url.origin)return error('Same-origin request required.',403);
@@ -205,7 +266,14 @@ export default {
    if(!validToken(b.token))return error('Invalid player session.',401);
    const h=await tokenHash(b.token);
    await accountSchema(env.CHESS_DB);
-   const response=b.action==='create'?await create(env.CHESS_DB,b,h):await queryRoom(env.CHESS_DB,b,h);
+   const funAction=typeof b.action==='string'&&b.action.startsWith('sandbox_'),funCreate=b.action==='create'&&b.sandbox===true;
+   let owner=null;
+   if(funAction||funCreate){
+    if(origin!==url.origin)return error('Same-origin request required.',403);
+    owner=await unlockedOwner(env.CHESS_DB,request);
+    if(!owner)return error('Unlock owner tools first.',403,{locked:true});
+   }
+   const response=funAction?await sandboxAction(env.CHESS_DB,b,h,owner):b.action==='create'?await create(env.CHESS_DB,b,h,owner):await queryRoom(env.CHESS_DB,b,h);
    const payload=await response.json();
    if(payload.room?.side){
     // Only a successfully authenticated room participant can associate their signed-in identity.

@@ -20,6 +20,11 @@ export async function publicSiteStatus(db,now=Date.now()){
  const row=await db.prepare('SELECT ranked_open,announcement,tone,announcement_until FROM ca_site_control WHERE id=1').first();
  return {rankedOpen:row?.ranked_open===1,announcement:row?.announcement&&(!row.announcement_until||row.announcement_until>now)?{message:row.announcement,tone:row.tone,until:row.announcement_until}:null};
 }
+export async function accountSuspension(db,id,now=Date.now()){
+ if(!id)return null;
+ const r=await db.prepare('SELECT reason,until_at FROM ca_ranked_suspensions WHERE account_id=? AND (until_at=0 OR until_at>?)').bind(id,now).first();
+ return r?{reason:r.reason,until:r.until_at}:null;
+}
 export async function rankRestriction(db,id,now){
  const row=await db.prepare(`SELECT ranked_open,EXISTS(SELECT 1 FROM ca_ranked_suspensions WHERE account_id=? AND (until_at=0 OR until_at>?)) AS suspended FROM ca_site_control WHERE id=1`).bind(id,now).first();
  return row?.suspended?'Ranked matchmaking is suspended for this account. Private games, analysis and training remain available.':!row?.ranked_open?'Ranked matchmaking is temporarily paused. Private games are still available.':null;

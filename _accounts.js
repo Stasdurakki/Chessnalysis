@@ -1,5 +1,5 @@
 import {identitySchema,playerIdentity,validFlair} from './_identity.js';
-import {ownerSchema,ownerTools,styleAudit,publicSiteStatus} from './_owner.js';
+import {ownerSchema,ownerTools,styleAudit,publicSiteStatus,accountSuspension} from './_owner.js';
 import {passwordSchema,passwordEnabled,validProof,validUsername,prepareVerifier,saveVerifier,passwordParams,verifyPassword,authAllowed} from './_passwords.js';
 /* Chessalytic accounts and rating foundation. Server-only module. */
 export const RATING_CATEGORIES=Object.freeze(['bullet','blitz','rapid','classical']);
@@ -47,11 +47,19 @@ export async function signedInAccount(db,request){
  const token=sessionToken(request);if(!token)return null;
  return db.prepare('SELECT a.id,a.username,a.created_at FROM ca_accounts a JOIN ca_sessions s ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>?').bind(await digest(token),Date.now()).first();
 }
+export async function unlockedOwner(db,request){
+ const account=await signedInAccount(db,request);
+ if(!account)return null;
+ const identity=await playerIdentity(db,account.id);
+ if(identity?.role!=='owner'||identity.playerId!==777)return null;
+ const unlock=await db.prepare('SELECT expires_at FROM ca_owner_unlocks WHERE token_hash=? AND expires_at>?').bind(await digest(sessionToken(request)),Date.now()).first();
+ return unlock?account:null;
+}
 export async function accountProfile(db,account){
  const rows=await db.prepare('SELECT category,rating,games,wins,draws,losses FROM ca_ratings WHERE account_id=?').bind(account.id).all();
  const password=await db.prepare('SELECT account_id FROM ca_passwords WHERE account_id=?').bind(account.id).first();
  const identity=await playerIdentity(db,account.id);
- return {...(identity||{username:account.username,role:'player'}),createdAt:account.created_at,hasPassword:!!password,ratings:RATING_CATEGORIES.map(category=>rows.results.find(r=>r.category===category)||{category,rating:START_RATING,games:0,wins:0,draws:0,losses:0})};
+ return {...(identity||{username:account.username,role:'player'}),createdAt:account.created_at,suspension:await accountSuspension(db,account.id),hasPassword:!!password,ratings:RATING_CATEGORIES.map(category=>rows.results.find(r=>r.category===category)||{category,rating:START_RATING,games:0,wins:0,draws:0,losses:0})};
 }
 async function newSession(db,account,request,now){
  const token=randomHex(), tokenHash=await digest(token),previous=sessionToken(request);
