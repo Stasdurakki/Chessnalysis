@@ -1,3 +1,4 @@
+import {rankedIdentities} from './_identity.js';
 /* Ranked matchmaking. Only authenticated accounts can join a ranked queue. */
 import {accountSchema,signedInAccount,accountProfile,ratingCategory,recordRankedResult,randomHex} from './_accounts.js';
 const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',LEASE=24000;
@@ -33,7 +34,7 @@ async function finalize(db,match,room){
 async function decorate(db,roomView,match,id,roomRow){
  const white=match.white_id===id;
  const result=roomRow.status==='ended'?await finalize(db,match,roomRow):null;
- return {...roomView,ranked:true,category:match.category,myRating:white?match.white_rating:match.black_rating,opponentRating:white?match.black_rating:match.white_rating,
+ return {...roomView,players:await rankedIdentities(db,match),ranked:true,category:match.category,myRating:white?match.white_rating:match.black_rating,opponentRating:white?match.black_rating:match.white_rating,
   ratingDelta:result?(white?result.white_delta:result.black_delta):null,
   newRating:result?(white?result.white_before+result.white_delta:result.black_before+result.black_delta):null};
 }

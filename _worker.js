@@ -1,5 +1,6 @@
+import {ROOM_ID_TABLE,roomIdentities} from './_identity.js';
 import {matchAction,settleAccountRanked} from './_matchmaking.js';
-import {accountAction} from './_accounts.js';
+import {accountAction,accountSchema,signedInAccount} from './_accounts.js';
 /* Chessalytic online play — Pages advanced-mode Worker. */
 const window={};
 (()=>{var is=Object.defineProperty;var rs=(f,t,e)=>t in f?is(f,t,{enumerable:!0,configurable:!0,writable:!0,value:e}):f[t]=e;var y=(f,t,e)=>rs(f,typeof t!="symbol"?t+"":t,e);function ns(f){return f!==null?{comment:f,variations:[]}:{variations:[]}}function os(f,t,e,s,r){let n={move:f,variations:r};return t&&(n.suffix=t),e&&(n.nag=e),s!==null&&(n.comment=s),n}function as(...f){let[t,...e]=f,s=t;for(let r of e)r!==null&&(s.variations=[r,...r.variations],r.variations=[],s=r);return t}function ls(f,t){if(t.marker&&t.marker.comment){let e=t.root;for(;;){let s=e.variations[0];if(!s){e.comment=t.marker.comment;break}e=s}}return{headers:f,root:t.root,result:(t.marker&&t.marker.result)??void 0}}function fs(f,t){function e(){this.constructor=f}e.prototype=t.prototype,f.prototype=new e}function V(f,t,e,s){var r=Error.call(this,f);return Object.setPrototypeOf&&Object.setPrototypeOf(r,V.prototype),r.expected=t,r.found=e,r.location=s,r.name="SyntaxError",r}fs(V,Error);function _e(f,t,e){return e=e||" ",f.length>t?f:(t-=f.length,e+=e.repeat(t),f+e.slice(0,t))}V.prototype.format=function(f){var t="Error: "+this.message;if(this.location){var e=null,s;for(s=0;s<f.length;s++)if(f[s].source===this.location.source){e=f[s].text.split(/\r\n|\n|\r/g);break}var r=this.location.start,n=this.location.source&&typeof this.location.source.offset=="function"?this.location.source.offset(r):r,c=this.location.source+":"+n.line+":"+n.column;if(e){var h=this.location.end,u=_e("",n.line.toString().length," "),g=e[r.line-1],d=r.line===h.line?h.column:g.length+1,A=d-r.column||1;t+=`
@@ -68,7 +69,7 @@ function validCode(code){return typeof code==='string'&&/^[A-HJ-NP-Z2-9]{10}$/.t
 function validToken(t){return typeof t==='string'&&/^[0-9a-f]{64}$/.test(t);}
 async function tokenHash(token){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');}
 function hostCode(hash){return Array.from({length:10},(_,i)=>ALPHABET[parseInt(hash.slice(i*2,i*2+2),16)&31]).join('');}
-async function schema(db){if(!schemaPromise)schemaPromise=(async()=>{await db.prepare(SCHEMA).run();await db.prepare('CREATE INDEX IF NOT EXISTS chessalytic_rooms_expiry ON chessalytic_rooms(expires_at)').run();})().catch(e=>{schemaPromise=null;throw e;});await schemaPromise;}
+async function schema(db){if(!schemaPromise)schemaPromise=(async()=>{await db.prepare(SCHEMA).run();await db.prepare('CREATE INDEX IF NOT EXISTS chessalytic_rooms_expiry ON chessalytic_rooms(expires_at)').run();await db.prepare(ROOM_ID_TABLE).run();})().catch(e=>{schemaPromise=null;throw e;});await schemaPromise;}
 const readRoom=(db,code)=>db.prepare('SELECT * FROM chessalytic_rooms WHERE code = ?').bind(code).first();
 const colorOf=(r,h)=>r.host_hash===h?r.host_side:r.guest_hash===h?other(r.host_side):null;
 function view(r,h,now=Date.now()){
@@ -201,7 +202,19 @@ export default {
    if(b.action==='health')return json({ok:true,service:'Chessalytic Online',version:1});
    if(!validToken(b.token))return error('Invalid player session.',401);
    const h=await tokenHash(b.token);
-   return b.action==='create'?await create(env.CHESS_DB,b,h):await queryRoom(env.CHESS_DB,b,h);
+   await accountSchema(env.CHESS_DB);
+   const response=b.action==='create'?await create(env.CHESS_DB,b,h):await queryRoom(env.CHESS_DB,b,h);
+   const payload=await response.json();
+   if(payload.room?.side){
+    // Only a successfully authenticated room participant can associate their signed-in identity.
+    // Pin the original identity; never let a later login or request body impersonate another person.
+    if(response.ok&&['create','join'].includes(b.action)){
+     const account=await signedInAccount(env.CHESS_DB,request);
+     await env.CHESS_DB.prepare('INSERT OR IGNORE INTO ca_room_identities(code,side,account_id) VALUES(?,?,?)').bind(payload.room.code,payload.room.side,account?.id||null).run();
+    }
+    payload.room.players=await roomIdentities(env.CHESS_DB,payload.room.code);
+   }
+   return json(payload,response.status);
   }catch(e){return error('Online service temporarily unavailable. Please retry.',503);}
  }
 };

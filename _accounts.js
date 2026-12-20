@@ -1,3 +1,4 @@
+import {identitySchema,playerIdentity,publicIdentity,PUBLIC_COLUMNS,validFlair} from './_identity.js';
 import {passwordSchema,passwordEnabled,validProof,validUsername,prepareVerifier,saveVerifier,passwordParams,verifyPassword,authAllowed} from './_passwords.js';
 /* Chessalytic accounts and rating foundation. Server-only module. */
 export const RATING_CATEGORIES=Object.freeze(['bullet','blitz','rapid','classical']);
@@ -31,7 +32,7 @@ const SCHEMAS=[
 let schemaPromise=null;
 export async function accountSchema(db){
  if(!schemaPromise)schemaPromise=db.batch(SCHEMAS.map(s=>db.prepare(s))).catch(e=>{schemaPromise=null;throw e;});
- await schemaPromise;await passwordSchema(db);
+ await schemaPromise;await passwordSchema(db);await identitySchema(db);
 }
 export async function digest(value){const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));return hex(bytes);}
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -48,7 +49,8 @@ export async function signedInAccount(db,request){
 export async function accountProfile(db,account){
  const rows=await db.prepare('SELECT category,rating,games,wins,draws,losses FROM ca_ratings WHERE account_id=?').bind(account.id).all();
  const password=await db.prepare('SELECT account_id FROM ca_passwords WHERE account_id=?').bind(account.id).first();
- return {username:account.username,createdAt:account.created_at,hasPassword:!!password,ratings:RATING_CATEGORIES.map(category=>rows.results.find(r=>r.category===category)||{category,rating:START_RATING,games:0,wins:0,draws:0,losses:0})};
+ const identity=await playerIdentity(db,account.id);
+ return {...(identity||{username:account.username,role:'player'}),createdAt:account.created_at,hasPassword:!!password,ratings:RATING_CATEGORIES.map(category=>rows.results.find(r=>r.category===category)||{category,rating:START_RATING,games:0,wins:0,draws:0,losses:0})};
 }
 async function newSession(db,account,request,now){
  const token=randomHex(), tokenHash=await digest(token),previous=sessionToken(request);
@@ -64,6 +66,44 @@ export async function accountAction(db,request,b,pepper){
  if(b.action==='account_me'){
   const account=await signedInAccount(db,request);
   return json({ok:true,passwordEnabled:passwords,account:account?await accountProfile(db,account):null});
+ }
+ if(typeof b.action==='string'&&b.action.startsWith('account_owner_')){
+  const account=await signedInAccount(db,request);
+  if(!account)return error('Sign in first.',401);
+  const identity=await playerIdentity(db,account.id);
+  if(identity?.role!=='owner'||identity.playerId!==777)return error('Owner access required.',403);
+  if(!passwords)return error('Owner access requires password authentication.',503);
+  const tokenHash=await digest(sessionToken(request));
+  if(b.action==='account_owner_unlock'){
+   if(!validProof(b.proof,b.salt))return error('Invalid password.',401);
+   if(!await authAllowed(db,pepper,request,'login',account.username))return error('Too many attempts. Try again later.',429);
+   const verified=await verifyPassword(db,pepper,account.username,b.proof,b.salt);
+   if(verified?.id!==account.id)return error('Invalid password.',401);
+   await db.prepare('INSERT INTO ca_owner_unlocks(token_hash,expires_at) VALUES(?,?) ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at').bind(tokenHash,now+15*60000).run();
+   return json({ok:true});
+  }
+  if(b.action==='account_owner_lock'){
+   await db.prepare('DELETE FROM ca_owner_unlocks WHERE token_hash=?').bind(tokenHash).run();
+   return json({ok:true});
+  }
+  const unlock=await db.prepare('SELECT expires_at FROM ca_owner_unlocks WHERE token_hash=? AND expires_at>?').bind(tokenHash,now).first();
+  if(!unlock)return json({ok:false,locked:true,error:'Confirm your password to unlock owner tools.'},403);
+  if(b.action==='account_owner_customize'){
+   if(!validFlair(b))return error('Choose a valid appearance preset.');
+   await db.prepare("UPDATE ca_player_ids SET color=?,piece=?,effect=? WHERE account_id=? AND player_id=777 AND role='owner'").bind(b.color,b.piece,b.effect,account.id).run();
+   return json({ok:true,account:await accountProfile(db,account)});
+  }
+  if(b.action==='account_owner_dashboard'){
+   const search=typeof b.search==='string'?b.search.trim().slice(0,20):'';
+   const cursor=Number.isInteger(b.cursor)&&b.cursor>=0?b.cursor:0;
+   const records=await db.batch([
+    db.prepare("SELECT (SELECT count(*) FROM ca_accounts) AS accounts,(SELECT count(*) FROM ca_passwords) AS passwordAccounts,(SELECT count(*) FROM ca_rating_events WHERE applied=1) AS ratedGames,(SELECT count(*) FROM chessalytic_rooms WHERE status='active' AND expires_at>?) AS activeGames").bind(now),
+    db.prepare("SELECT "+PUBLIC_COLUMNS+",COALESCE((SELECT SUM(games) FROM ca_ratings r WHERE r.account_id=a.id),0) AS games,COALESCE((SELECT rating FROM ca_ratings r WHERE r.account_id=a.id AND category='rapid'),1000) AS rapid FROM ca_player_ids p JOIN ca_accounts a ON a.id=p.account_id WHERE p.player_id>? AND (?='' OR instr(lower(a.username),lower(?))>0 OR CAST(p.player_id AS TEXT)=?) ORDER BY p.player_id LIMIT 26").bind(cursor,search,search,search)
+   ]);
+   const rows=records[1].results,players=rows.slice(0,25).map(r=>({...publicIdentity(r),games:r.games,rapid:r.rapid}));
+   return json({ok:true,unlockUntil:unlock.expires_at,stats:records[0].results[0],players,nextCursor:rows.length>25?players.at(-1).playerId:null});
+  }
+  return error('Unknown owner action.',404);
  }
  if(b.action==='account_password_params'){
   if(!passwords)return error('Password sign-in is not enabled yet.',503);
@@ -104,6 +144,7 @@ export async function accountAction(db,request,b,pepper){
   const withPassword=b.proof!==undefined||b.salt!==undefined;
   if(withPassword&&(!passwords||!validProof(b.proof,b.salt)))return error('Password sign-in is unavailable or the credentials are invalid.',400);
   if(passwords&&!await authAllowed(db,pepper,request,'signup',username))return error('Too many new accounts. Try again later.',429);
+  if(username.toLowerCase()==='bloomxd')return error('That username is reserved.',409);
   const occupied=await db.prepare('SELECT id FROM ca_accounts WHERE username=? COLLATE NOCASE').bind(username).first();
   if(occupied)return error('That username is already taken.',409);
   const id=randomHex(16), key=randomHex(), token=randomHex();
@@ -121,7 +162,7 @@ export async function accountAction(db,request,b,pepper){
    throw e;
   }
   // This is the only response that contains the sign-in key. It is never stored in plaintext.
-  return json({ok:true,passwordEnabled:passwords,account:{username,createdAt:now,hasPassword:withPassword,ratings:RATING_CATEGORIES.map(category=>({category,rating:START_RATING,games:0,wins:0,draws:0,losses:0}))},key},201,cookieValue(token));
+  return json({ok:true,passwordEnabled:passwords,account:await accountProfile(db,{id,username,created_at:now}),key},201,cookieValue(token));
  }
  if(b.action==='account_login'){
   const key=typeof b.key==='string'?b.key.toLowerCase().replace(/[\s-]/g,''):'';

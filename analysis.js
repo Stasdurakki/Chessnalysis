@@ -631,6 +631,7 @@
     training:['Training','Practice critical moves from your games or memorize opening lines.','Training board'],
     library:['Your library','Open your saved analyses without running the engine again.',''],
     account:['Your account','Create a profile and track your online Elo ratings.',''],
+    owner:['Owner panel','Your chess platform at a glance.',''],
     dashboard:['Your progress','Track your reviews, practice sessions and local games.',''],
     learn:['Learn chess','Build a foundation and practice key ideas.',''],
     settings:['Settings','Make the workspace your own.','']
@@ -639,14 +640,15 @@
     if(running&&next!==page){notify('Stop or finish the current analysis first.');return;}
     if(!pageInfo[next])next='home';const pageChanged=next!==page;
     if(page==='analysis'&&next!==page){analysisBoard=lastRender?.[0]||START_FEN;editorSource=analysisBoard;}
+    if(page==='owner'&&next!=='owner')ownerLeave();
     if(page==='play'&&next!=='play'){pauseClock();stopBot();persistPlay();}if(page==='online'&&next!=='online')onlineLeave();
     document.body.classList.remove('focus-board');$('board-focus').setAttribute('aria-pressed','false');closeMore();
     page=next;document.body.dataset.page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
     all('.site-tab').forEach(b=>{const active=b.dataset.page===next;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-    $('more-toggle').classList.toggle('active',['online','account','dashboard','editor','library','learn','settings'].includes(next));
+    $('more-toggle').classList.toggle('active',['online','account','owner','dashboard','editor','library','learn','settings'].includes(next));
     for(const name of Object.keys(pageInfo)){show(name+'-panel',name===next);$(name+'-panel').classList.toggle('page-enter',name===next&&pageChanged);}
     text('page-title',pageInfo[next][0]);text('page-description',pageInfo[next][1]);text('board-title',pageInfo[next][2]);
-    $('workspace').classList.toggle('library-view',['library','dashboard','learn','settings','account'].includes(next));
+    $('workspace').classList.toggle('library-view',['library','dashboard','learn','settings','account','owner'].includes(next));
     all('.analysis-only').forEach(el=>el.hidden=next!=='analysis'||!session);
     show('explore-controls',next==='analysis');$('evalbar').style.visibility=next==='analysis'?'visible':'hidden';
     show('clock-top',false);show('clock-bottom',false);show('nav',next==='analysis'&&!!session);show('status',next==='analysis'&&!!session);
@@ -654,7 +656,7 @@
     if(next==='editor'){loadEditor(editorSource);text('board-hint','Tap a square to place the selected piece.');}
     if(next==='training'){if(task){setFlipped(task.kind==='opening'?task.side==='b':task.originalSide==='b');drawTask();if(task.kind==='puzzle'&&task.finished&&task.original.level!=='daily')show('board-next',true);}else{show('training-task',false);renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');text('board-hint','Select a practice mode to begin.');}updatePuzzleInfo();if(trainingMode==='opening')updateOpeningInfo();}
     if(next==='play'){if(playState){setFlipped(playState.mode==='bot'&&playState.side==='b');resumeClock();drawPlay();maybeBot();}else{renderBoard(START_FEN,null,null,null);text('sub','Choose an opponent');text('board-hint','Start a new game to play.');}}
-    if(next==='online')onlineEnter();if(next==='account')accountRefresh();if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
+    if(next==='online')onlineEnter();if(next==='account')accountRefresh();if(next==='owner')ownerEnter();if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
     if(location.hash!=='#'+next)history.replaceState(null,'','#'+next);if(pageChanged)window.scrollTo?.(0,0);
   }
   all('.site-tab').filter(b=>b.dataset.page).forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
@@ -1012,7 +1014,7 @@
   function finishPlay(result,outcome){const s=playState;if(!s||s.recorded)return;s.over=true;s.result=result;s.outcome=outcome;s.recorded=true;s.since=0;stopBot();s.game.setHeader('Result',outcome);let list=playHistory();list.unshift({id:Date.now().toString(36),date:Date.now(),label:s.mode==='bot'?'Computer · '+s.level:'Local game',result,outcome,pgn:s.game.pgn()});safeWrite(historyKey,list.slice(0,50));progress.games++;activity('Game finished · '+result);persistPlay();}
   function clockText(ms){if(ms==null)return '∞';let t=Math.max(0,Math.ceil(ms/1000));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');}
   function clockNow(s,c){return s.remaining[c]==null?null:Math.max(0,s.remaining[c]-(s.since&&s.game.turn()===c?Date.now()-s.since:0));}
-  function updateClocks(){const s=playState;if(page!=='play'||!s){show('clock-top',false);show('clock-bottom',false);return;}const timed=s.remaining.w!=null;show('clock-top',timed);show('clock-bottom',timed);if(!timed)return;for(const [id,c] of [['clock-top',flipped?'w':'b'],['clock-bottom',flipped?'b':'w']]){const v=clockNow(s,c);text(id+'-name',sideName(c)+(s.mode==='bot'?(c===s.side?' · You':' · Computer'):''));text(id+'-time',clockText(v));$(id).classList.toggle('active',!s.over&&s.game.turn()===c&&!!s.since);$(id).classList.toggle('low',v<20000);}}
+  function updateClocks(){const s=playState;if(page!=='play'||!s){show('clock-top',false);show('clock-bottom',false);return;}const timed=s.remaining.w!=null;show('clock-top',true);show('clock-bottom',true);for(const [id,c] of [['clock-top',flipped?'w':'b'],['clock-bottom',flipped?'b':'w']]){const v=clockNow(s,c);renderIdentity($(id+'-name'),s.mode==='bot'&&c===s.side?accountData:null,s.mode==='bot'?(c===s.side?'You':'Computer'):sideName(c));text(id+'-time',timed?clockText(v):'—');$(id).classList.toggle('active',!s.over&&s.game.turn()===c&&!!s.since);$(id).classList.toggle('low',timed&&v<20000);}}
   function tickPlay(){const s=playState;if(!s||!s.since||s.over)return;const c=s.game.turn();if(clockNow(s,c)<=0){s.remaining[c]=0;s.since=0;const other=c==='w'?'b':'w';const opp=s.game.board().flat().filter(x=>x&&x.color===other&&x.type!=='k');const draw=!opp.length||s.game.isInsufficientMaterial();finishPlay(draw?'Draw on time · insufficient material':sideName(other)+' wins on time',draw?'1/2-1/2':other==='w'?'1-0':'0-1');if(page==='play')drawPlay();}updateClocks();}
   function pauseClock(){const s=playState;if(!s||!s.since)return;tickPlay();if(s.since){s.remaining[s.game.turn()]=clockNow(s,s.game.turn());s.since=0;}}
   function resumeClock(){const s=playState;if(s&&!s.over&&s.remaining.w!=null&&!s.since&&page==='play'&&!document.hidden)s.since=Date.now();}
@@ -1152,6 +1154,65 @@
   /* Passwords are stretched on the device. The derived proof is transmitted over HTTPS;
      it is never stored locally or printed to logs. Authentication sessions are HttpOnly. */
   let accountData=null,accountBusy=false,accountLoaded=false,accountMode='create',accountNewKey=null,accountPasswords=false,accountLoginMethod='password',accountSecurityOpen=false;
+  const flairPieces={knight:'♞',king:'♚',queen:'♛',rook:'♜',bishop:'♝'};
+  const flairColors=['lavender','gold','blue','rose','emerald','silver'];
+  function renderIdentity(el,identity,fallback='Guest',suffix=''){
+    const owner=identity?.role==='owner'&&identity.playerId===777,flair=identity?.flair||{};
+    const color=flairColors.includes(flair.color)?flair.color:'lavender',piece=Object.hasOwn(flairPieces,flair.piece)?flair.piece:'knight',effect=['solid','gradient','glow'].includes(flair.effect)?flair.effect:'gradient';
+    const name=identity?.username||fallback,signature=JSON.stringify([name,owner,color,piece,effect,suffix,identity?.playerId]);
+    if(el.firstElementChild?.dataset.identitySignature===signature)return;
+    const row=document.createElement('span');row.className='player-identity'+(owner?' owner-mark':'');row.dataset.identitySignature=signature;
+    if(owner){row.dataset.color=color;row.dataset.effect=effect;}
+    if(identity?.playerId)row.title=name+' · Player #'+identity.playerId+(owner?' · Site owner':'');
+    const label=document.createElement('span');label.className='player-name';label.textContent=name;row.append(label);
+    if(owner){const badge=document.createElement('span');badge.className='player-flair';badge.textContent=flairPieces[piece];badge.title='Chessalytic owner';badge.setAttribute('role','img');badge.setAttribute('aria-label','Chessalytic owner');row.append(badge);}
+    el.replaceChildren(row);if(suffix)el.append(document.createTextNode(suffix));
+  }
+  let ownerUnlocked=false,ownerBusy=false,ownerEpoch=0,ownerCursor=0,ownerNextCursor=null,ownerTimer=null;
+  function ownerNotice(message='',kind='info'){text('owner-status',message);$('owner-status').dataset.kind=kind;show('owner-status',!!message);}
+  function ownerView(){
+    const eligible=accountData?.role==='owner'&&accountData.playerId===777;
+    show('owner-unavailable',accountLoaded&&!eligible);show('owner-locked',eligible&&!ownerUnlocked);show('owner-dashboard',eligible&&ownerUnlocked);
+    if(eligible)renderIdentity($('owner-heading'),accountData,'Owner');else $('owner-heading').replaceChildren();
+    for(const id of ['owner-unlock-button','owner-save-style','owner-refresh','owner-next','owner-lock'])$(id).disabled=ownerBusy;
+  }
+  function ownerLeave(){clearTimeout(ownerTimer);ownerTimer=null;ownerEpoch++;ownerBusy=false;ownerUnlocked=false;ownerCursor=0;ownerNextCursor=null;$('owner-password').value='';$('owner-players').replaceChildren();$('owner-search').value='';for(const id of ['accounts','rated','active','password'])text('owner-stat-'+id,'—');ownerNotice('');ownerView();}
+  function ownerPreview(){if(accountData?.role!=='owner')return;renderIdentity($('owner-preview'),{...accountData,flair:{color:$('owner-color').value,piece:$('owner-piece').value,effect:$('owner-effect').value}},'Owner');}
+  function ownerStyleSync(){const f=accountData?.flair||{};$('owner-color').value=flairColors.includes(f.color)?f.color:'lavender';$('owner-piece').value=Object.hasOwn(flairPieces,f.piece)?f.piece:'knight';$('owner-effect').value=['solid','gradient','glow'].includes(f.effect)?f.effect:'gradient';ownerPreview();}
+  function ownerRenderData(data){
+    text('owner-stat-accounts',data.stats.accounts);text('owner-stat-rated',data.stats.ratedGames);text('owner-stat-active',data.stats.activeGames);text('owner-stat-password',data.stats.passwordAccounts);
+    const list=$('owner-players');list.replaceChildren();
+    if(!data.players.length){const p=document.createElement('p');p.className='meta';p.textContent='No matching players.';list.append(p);}
+    for(const player of data.players){const row=document.createElement('div');row.className='owner-player-row';const left=document.createElement('div'),name=document.createElement('span'),details=document.createElement('small'),right=document.createElement('strong');renderIdentity(name,player,'Player');details.textContent='#'+player.playerId+' · '+player.games+' rated games';right.textContent=player.rapid+' rapid';left.append(name,details);row.append(left,right);list.append(row);}
+    ownerNextCursor=data.nextCursor;show('owner-next',ownerNextCursor!=null);
+  }
+  async function ownerLoad(cursor=0){
+    if(ownerBusy||accountData?.role!=='owner'||page!=='owner')return;
+    const epoch=ownerEpoch;ownerBusy=true;ownerView();const res=await onlineAPI({action:'account_owner_dashboard',search:$('owner-search').value.trim(),cursor});
+    if(epoch!==ownerEpoch||page!=='owner')return;ownerBusy=false;
+    if(res.ok){const wasUnlocked=ownerUnlocked;ownerUnlocked=true;ownerCursor=cursor;if(!wasUnlocked)ownerStyleSync();ownerRenderData(res);clearTimeout(ownerTimer);ownerTimer=setTimeout(()=>{ownerLeave();ownerNotice('Owner access expired. Confirm your password again.');},Math.max(0,res.unlockUntil-Date.now()));ownerNotice('');}
+    else{ownerUnlocked=false;$('owner-players').replaceChildren();ownerNotice(res.locked?'':res.error||'Owner panel unavailable.','error');}
+    ownerView();
+  }
+  function ownerEnter(){ownerView();if(!accountLoaded){accountRefresh();return;}if(accountData?.role==='owner')ownerLoad(0);}
+  listen('owner-unlock-form','submit',async e=>{
+    e.preventDefault();if(ownerBusy||accountData?.role!=='owner')return;
+    const epoch=ownerEpoch,username=accountData.username,password=$('owner-password').value;ownerBusy=true;ownerNotice('');ownerView();
+    let res;try{const params=await onlineAPI({action:'account_password_params',username});if(!params.ok||params.iterations!==600000)throw Error(params.error||'Could not prepare password check.');res=await onlineAPI({action:'account_owner_unlock',...await passwordProof(password,params.salt)});}catch(err){res={ok:false,error:err.message};}
+    $('owner-password').value='';if(epoch!==ownerEpoch||page!=='owner')return;ownerBusy=false;ownerView();if(res.ok)ownerLoad(0);else ownerNotice(res.error||'Incorrect password.','error');
+  });
+  listen('owner-lock','click',async()=>{if(ownerBusy)return;ownerBusy=true;ownerView();const epoch=ownerEpoch,res=await onlineAPI({action:'account_owner_lock'});if(epoch!==ownerEpoch)return;ownerLeave();if(!res.ok)ownerNotice('Panel hidden locally, but server lock could not be confirmed.','error');});
+  for(const id of ['owner-color','owner-piece','owner-effect'])listen(id,'change',ownerPreview);
+  listen('owner-style-form','submit',async e=>{
+    e.preventDefault();if(ownerBusy||!ownerUnlocked)return;
+    const epoch=ownerEpoch;ownerBusy=true;ownerView();const res=await onlineAPI({action:'account_owner_customize',color:$('owner-color').value,piece:$('owner-piece').value,effect:$('owner-effect').value});
+    if(epoch!==ownerEpoch||page!=='owner')return;ownerBusy=false;
+    if(res.ok){accountData=res.account;rankAccount=res.account;accountRender();renderIdentity($('owner-heading'),accountData,'Owner');ownerStyleSync();ownerNotice('Appearance saved.','info');notify('Owner appearance saved');}
+    else{if(res.locked){ownerUnlocked=false;$('owner-players').replaceChildren();}ownerNotice(res.error||'Unable to save appearance.','error');}ownerView();
+  });
+  listen('owner-search-form','submit',e=>{e.preventDefault();ownerLoad(0);});
+  listen('owner-refresh','click',()=>ownerLoad(ownerCursor));
+  listen('owner-next','click',()=>{if(ownerNextCursor!=null)ownerLoad(ownerNextCursor);});
   const accountCategories=[['bullet','Bullet','⚡'],['blitz','Blitz','♞'],['rapid','Rapid','◷'],['classical','Classical','♜']];
   const accountSecretIds=['account-create-password','account-create-confirm','account-login-password','account-key-input','account-security-recovery','account-security-password','account-security-confirm'];
   const asHex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
@@ -1184,6 +1245,11 @@
     for(const id of ['account-create-submit','account-login-submit','account-password-login-submit','account-create-tab','account-login-tab','account-logout','account-username','account-login-username','account-security-submit','account-security-toggle',...accountSecretIds])$(id).disabled=accountBusy;
     for(const id of ['account-create-password','account-create-confirm']){$(id).required=accountPasswords;$(id).disabled=accountBusy||!accountPasswords;}
     $('account-shortcut').classList.toggle('signed-in',!!accountData);
+    show('header-identity',!!accountData);show('account-shortcut',!accountData);
+    if(accountData){renderIdentity($('header-identity'),accountData,'Account');$('header-identity').title='Your account · #'+accountData.playerId;}
+    const owner=accountData?.role==='owner'&&accountData.playerId===777;
+    show('owner-nav',owner);show('owner-open',owner);
+    if(!owner&&ownerUnlocked)ownerLeave();
     $('account-shortcut').title=accountData?'Account · '+accountData.username:'Your chess account';
     if(accountNewKey)text('account-recovery-key',accountNewKey.match(/.{1,8}/g).join('-'));else text('account-recovery-key','');
     show('account-security',accountLoaded&&!!accountData);
@@ -1192,7 +1258,7 @@
     if(!accountData)return;
     text('account-security-status',accountData.hasPassword?'Password sign-in and recovery key enabled.':accountPasswords?'Add a password without changing your username, Elo or recovery key.':'Password sign-in is being configured. Your recovery key continues to work.');
     text('account-security-toggle',accountData.hasPassword?'Change password':'Set password');
-    text('account-display-name',accountData.username);text('account-since','Member since '+new Date(accountData.createdAt).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
+    renderIdentity($('account-display-name'),accountData,'Account');text('account-player-id',accountData.playerId?'#'+accountData.playerId:'—');text('account-since','Member since '+new Date(accountData.createdAt).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
     text('account-total-games',accountData.ratings.reduce((n,r)=>n+r.games,0));
     const grid=$('account-rating-grid');grid.replaceChildren();
     for(const [kind,label,icon] of accountCategories){
@@ -1217,6 +1283,7 @@
       if(action==='account_password_set')accountSecurityOpen=false;accountNotice('');
     }else accountNotice(res.error||'Could not connect to your account. Try again.','error');
     clearAccountSecrets();accountRender();
+    if(page==='owner')ownerEnter();
     if(res.ok&&action==='account_create'){notify('Account created');$('account-recovery').scrollIntoView({block:'nearest',behavior:'smooth'});}
     if(res.ok&&['account_login','account_password_login'].includes(action))notify('Signed in');
     if(res.ok&&action==='account_password_set')notify('Password saved. Other sessions signed out.');
@@ -1247,6 +1314,7 @@
     show('ranked-ready',rankLoaded&&!!rankAccount&&!rankQueue);show('ranked-searching',!!rankQueue);
     show('online-private-setup',!rankQueue);
     $('ranked-find').disabled=rankBusy;$('ranked-cancel').disabled=rankBusy;$('ranked-control').disabled=rankBusy;
+    if(rankAccount)renderIdentity($('ranked-account-name'),rankAccount,'Player');
     const r=rankAccount?.ratings?.find(x=>x.category===rankCategory($('ranked-control').value));text('ranked-rating',r?r.rating:'—');
     if(rankQueue){const waited=Math.max(0,Math.floor((Date.now()-rankQueue.startedAt)/1000));text('ranked-elapsed',rankQueue.control+' · '+waited+'s elapsed');}
   }
@@ -1277,11 +1345,11 @@
   }
   function onlineRemain(c){const s=onlineState;if(!s)return null;const base=c==='w'?s.whiteMs:s.blackMs;if(base==null)return null;const since=s.status==='active'&&s.turn===c&&s.turnSince!=null?Math.max(0,s.serverNow-s.turnSince)+Math.max(0,performance.now()-onlineReceivedAt):0;return Math.max(0,base-since);}
   function onlineClocks(){
-    if(page!=='online')return;const s=onlineState,timed=!!s&&s.whiteMs!=null&&['active','ended'].includes(s.status);show('clock-top',timed);show('clock-bottom',timed);if(!timed)return;
-    for(const [id,c]of [['clock-top',flipped?'w':'b'],['clock-bottom',flipped?'b':'w']]){const value=onlineRemain(c);text(id+'-name',sideName(c)+(c===s.side?' · You':s.ranked?' · Opponent':' · Friend'));text(id+'-time',clockText(value));$(id).classList.toggle('active',s.status==='active'&&s.turn===c);$(id).classList.toggle('low',value<20000);}
+    if(page!=='online')return;const s=onlineState,visible=!!s&&['active','ended'].includes(s.status),timed=visible&&s.whiteMs!=null;show('clock-top',visible);show('clock-bottom',visible);if(!visible)return;
+    for(const [id,c]of [['clock-top',flipped?'w':'b'],['clock-bottom',flipped?'b':'w']]){const value=onlineRemain(c);renderIdentity($(id+'-name'),s.players?.[c],sideName(c)+(c===s.side?' · You':s.ranked?' · Opponent':' · Friend'),s.players?.[c]&&c===s.side?' · You':'');text(id+'-time',timed?clockText(value):'—');$(id).classList.toggle('active',s.status==='active'&&s.turn===c);$(id).classList.toggle('low',timed&&value<20000);}
   }
   function onlinePlayableGame(){return page==='online'&&onlineConnected&&!onlineBusy&&!onlineExpired&&onlineState?.status==='active'&&onlineState.turn===onlineState.side&&(onlineRemain(onlineState.side)==null||onlineRemain(onlineState.side)>0)?onlineGame:null;}
-  function onlineResultPGN(){if(!onlineGame)return '';const g=new Chess();for(const u of onlineState.moves)moveUci(g,u);g.setHeader('Event','Chessalytic online game');g.setHeader('Result',onlineState.outcome||'*');return g.pgn();}
+  function onlineResultPGN(){if(!onlineGame)return '';const g=new Chess();for(const u of onlineState.moves)moveUci(g,u);g.setHeader('Event','Chessalytic online game');g.setHeader('White',onlineState.players?.w?.username||'White');g.setHeader('Black',onlineState.players?.b?.username||'Black');g.setHeader('Result',onlineState.outcome||'*');return g.pgn();}
   function recordOnlineResult(){
     const s=onlineState;if(s?.status!=='ended'||!onlineGame)return;
     const id='online-'+s.code,list=playHistory();if(list.some(x=>x.id===id)||recordedOnline.has(id))return;recordedOnline.add(id);
@@ -1305,8 +1373,10 @@
     const cred=onlineCred,s=onlineState,hasRoom=!!cred,active=s?.status==='active',done=s?.status==='ended',waiting=s?.status==='waiting',cancelled=s?.status==='cancelled';
     show('online-setup',!hasRoom);show('online-room',hasRoom);rankRender();show('online-game',!!(active||done));$('online-create').disabled=onlineBusy;$('online-join').disabled=onlineBusy;
     if(hasRoom){
+      show('online-player-summary',!!s);
+      if(s){renderIdentity($('online-white-name'),s.players?.w,s.side==='w'?'You':'Guest',s.players?.w&&s.side==='w'?' · You':'');renderIdentity($('online-black-name'),s.players?.b,s.side==='b'?'You':waiting?'Waiting':'Guest',s.players?.b&&s.side==='b'?' · You':'');}
       const ranked=!!(s?.ranked||cred.ranked);show('online-invite-code',!ranked);show('ranked-match-summary',ranked);
-      if(ranked){text('ranked-opponent-rating',s?'Opponent · '+s.opponentRating+' Elo':'Reconnecting ranked match');text('ranked-match-rating',s?.ratingDelta!=null?'Your Elo: '+s.newRating+' ('+(s.ratingDelta>=0?'+':'')+s.ratingDelta+')':s?'Your Elo: '+s.myRating:'');}
+      if(ranked){if(s)renderIdentity($('ranked-opponent-rating'),s.players?.[s.side==='w'?'b':'w'],'Opponent',' · '+s.opponentRating+' Elo');else text('ranked-opponent-rating','Reconnecting ranked match');text('ranked-match-rating',s?.ratingDelta!=null?'Your Elo: '+s.newRating+' ('+(s.ratingDelta>=0?'+':'')+s.ratingDelta+')':s?'Your Elo: '+s.myRating:'');}
       text('online-room-code',s?.code||cred.code||'Connecting…');text('online-room-color',s?'You · '+sideName(s.side):'Player session saved');text('online-room-time',s?(s.control==='0+0'?'Untimed':s.control):'Awaiting server');
       text('online-room-status',onlineExpired?'This room is unavailable. Close it to create or join another.':waiting?'Waiting for your invited player. Your clock has not started.':active?'Both seats are occupied. The game clock continues while away.':done?s.result:cancelled?'The room was cancelled.':'Connecting to your saved room…');
       $('online-copy-code').disabled=!cred.code;$('online-copy-link').disabled=!cred.code;$('online-reconnect').disabled=onlineBusy;
@@ -1419,5 +1489,6 @@
   renderBoard(START_FEN,null,null,null);setBar(50);text('eval-text','–');updateBoardControls();
   const initialHash=location.hash.slice(1);
   if(initialHash.startsWith('analysis?fen=')){try{const fen=decodeURIComponent(initialHash.slice(13));assertPosition(fen);switchPage('analysis');els.input.value=fen;draftFen=fen;renderBoard(fen,null,null,null);text('sub','Shared position');showMsg('Shared position loaded. Select Analyze game.',true);}catch(e){switchPage('analysis');showMsg('Shared position is invalid.');}}else if(initialHash.startsWith('online?room='))onlineInvite(initialHash.slice(12));else switchPage(initialHash||'home');
+  if(page!=='account'&&page!=='owner')accountRefresh();
 
 })();
