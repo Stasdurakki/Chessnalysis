@@ -61,13 +61,33 @@ export async function accountProfile(db,account){
  const identity=await playerIdentity(db,account.id);
  return {...(identity||{username:account.username,role:'player'}),createdAt:account.created_at,suspension:await accountSuspension(db,account.id),hasPassword:!!password,ratings:RATING_CATEGORIES.map(category=>rows.results.find(r=>r.category===category)||{category,rating:START_RATING,games:0,wins:0,draws:0,losses:0})};
 }
-async function newSession(db,account,request,now){
- const token=randomHex(), tokenHash=await digest(token),previous=sessionToken(request);
- const statements=[db.prepare('DELETE FROM ca_sessions WHERE token_hash IN (SELECT token_hash FROM ca_sessions WHERE expires_at<=? LIMIT 100)').bind(now)];
- if(previous)statements.push(db.prepare('DELETE FROM ca_sessions WHERE token_hash=?').bind(await digest(previous)));
- statements.push(db.prepare('INSERT INTO ca_sessions(token_hash,account_id,expires_at) VALUES(?,?,?)').bind(tokenHash,account.id,now+SESSION_MS));
- await db.batch(statements);
- return token;
+async function newSession(db,account,request,now,clientSalt){
+ const token=randomHex(),tokenHash=await digest(token),previous=sessionToken(request);
+ const guard='EXISTS(SELECT 1 FROM ca_passwords WHERE account_id=? AND client_salt=?)';
+ const args=[account.id,clientSalt];
+ const statements=[
+  db.prepare('DELETE FROM ca_sessions WHERE token_hash IN (SELECT token_hash FROM ca_sessions WHERE expires_at<=? LIMIT 100)').bind(now),
+  db.prepare("UPDATE ca_accounts SET key_hash='disabled:'||id WHERE id=? AND key_hash<>'disabled:'||id AND "+guard).bind(account.id,...args)
+ ];
+ if(previous)statements.push(db.prepare('DELETE FROM ca_sessions WHERE token_hash=? AND '+guard).bind(await digest(previous),...args));
+ statements.push(db.prepare('INSERT INTO ca_sessions(token_hash,account_id,expires_at) SELECT ?,?,? WHERE '+guard).bind(tokenHash,account.id,now+SESSION_MS,...args));
+ const result=await db.batch(statements);
+ return result.at(-1)?.meta?.changes===1?token:null;
+}
+/* Password change and one-time legacy conversion share the same guarded,
+   atomic credential rotation. A concurrent change cannot create a session
+   or revoke sessions unless its own verifier was successfully installed. */
+async function rotatePassword(db,account,verifier,change,now){
+ const token=randomHex(),tokenHash=await digest(token);
+ const guard='EXISTS(SELECT 1 FROM ca_passwords WHERE account_id=? AND verifier=?)';
+ const args=[account.id,verifier.verifier];
+ const result=await db.batch([change,
+  db.prepare("UPDATE ca_accounts SET key_hash='disabled:'||id WHERE id=? AND "+guard).bind(account.id,...args),
+  db.prepare('DELETE FROM ca_owner_unlocks WHERE token_hash IN (SELECT token_hash FROM ca_sessions WHERE account_id=?) AND '+guard).bind(account.id,...args),
+  db.prepare('DELETE FROM ca_sessions WHERE account_id=? AND '+guard).bind(account.id,...args),
+  db.prepare('INSERT INTO ca_sessions(token_hash,account_id,expires_at) SELECT ?,?,? WHERE '+guard).bind(tokenHash,account.id,now+SESSION_MS,...args)]);
+ if(result[0]?.meta?.changes!==1)return error('Credentials changed. Sign in again and retry.',409);
+ return json({ok:true,passwordEnabled:true,account:await accountProfile(db,account)},200,cookieValue(token));
 }
 export async function accountAction(db,request,b,pepper){
  await accountSchema(db);
@@ -119,47 +139,65 @@ export async function accountAction(db,request,b,pepper){
   return json({ok:true,...await passwordParams(db,pepper,username)});
  }
  if(b.action==='account_password_login'){
-  if(!passwords)return error('Password sign-in is unavailable. Use your recovery key.',503);
+  if(!passwords)return error('Password sign-in is temporarily unavailable. Try again later.',503);
   const username=typeof b.username==='string'?b.username.trim():'';
   if(!validUsername(username)||!validProof(b.proof,b.salt))return error('Invalid username or password.',401);
-  if(!await authAllowed(db,pepper,request,'login',username))return error('Too many attempts. Try again in a few minutes or use your recovery key.',429);
+  if(!await authAllowed(db,pepper,request,'login',username))return error('Too many attempts. Try again in a few minutes.',429);
   const account=await verifyPassword(db,pepper,username,b.proof,b.salt);
   if(!account)return error('Invalid username or password.',401);
-  const token=await newSession(db,account,request,now);
+  const token=await newSession(db,account,request,now,b.salt);
+  if(!token)return error('Credentials changed. Sign in again.',401);
   return json({ok:true,passwordEnabled:true,account:await accountProfile(db,account)},200,cookieValue(token));
  }
  if(b.action==='account_password_set'){
-  if(!passwords)return error('Password sign-in is not enabled yet.',503);
+  if(!passwords)return error('Password sign-in is temporarily unavailable.',503);
   const account=await signedInAccount(db,request);
   if(!account)return error('Sign in first.',401);
-  if(!validProof(b.proof,b.salt))return error('Invalid password credentials.');
+  if(!validProof(b.proof,b.salt)||!validProof(b.currentProof,b.currentSalt)||b.salt===b.currentSalt)return error('Enter your current password and a new password.',400);
   if(!await authAllowed(db,pepper,request,'login',account.username))return error('Too many attempts. Try again later.',429);
-  const recovery=typeof b.recoveryKey==='string'?b.recoveryKey.toLowerCase().replace(/[\s-]/g,''):'';
-  if(!validKey(recovery)||!await db.prepare('SELECT id FROM ca_accounts WHERE id=? AND key_hash=?').bind(account.id,await digest(recovery)).first())return error('Your current recovery key is required.',401);
-  const verifier=await prepareVerifier(pepper,account.id,b.proof,b.salt,now);
-  const token=randomHex(),tokenHash=await digest(token);
-  await db.batch([saveVerifier(db,verifier),
-   db.prepare('DELETE FROM ca_sessions WHERE account_id=?').bind(account.id),
-   db.prepare('INSERT INTO ca_sessions(token_hash,account_id,expires_at) VALUES(?,?,?)').bind(tokenHash,account.id,now+SESSION_MS)]);
-  return json({ok:true,passwordEnabled:true,account:await accountProfile(db,account)},200,cookieValue(token));
+  const verified=await verifyPassword(db,pepper,account.username,b.currentProof,b.currentSalt);
+  if(verified?.id!==account.id)return error('Incorrect current password.',401);
+  const v=await prepareVerifier(pepper,account.id,b.proof,b.salt,now);
+  const change=db.prepare('UPDATE ca_passwords SET client_salt=?,server_salt=?,verifier=?,scheme=?,changed_at=? WHERE account_id=? AND client_salt=?')
+   .bind(v.clientSalt,v.serverSalt,v.verifier,v.scheme,v.now,account.id,b.currentSalt);
+  return rotatePassword(db,account,v,change,now);
+ }
+ if(b.action==='account_migrate'){
+  if(!passwords)return error('Password sign-in is temporarily unavailable.',503);
+  const username=typeof b.username==='string'?b.username.trim():'';
+  const key=typeof b.key==='string'?b.key.toLowerCase().replace(/[\s-]/g,''):'';
+  if(!validUsername(username)||!validKey(key)||!validProof(b.proof,b.salt))return error('Enter your legacy username, key and new password.',400);
+  if(!await authAllowed(db,pepper,request,'login',username))return error('Too many attempts. Try again later.',429);
+  const keyHash=await digest(key);
+  const account=await db.prepare('SELECT a.id,a.username,a.created_at FROM ca_accounts a WHERE a.username=? COLLATE NOCASE AND a.key_hash=? AND NOT EXISTS(SELECT 1 FROM ca_passwords p WHERE p.account_id=a.id)').bind(username,keyHash).first();
+  if(!account)return error('Invalid legacy account or key, or the account already has a password.',401);
+  const signedIn=await signedInAccount(db,request);
+  if(signedIn&&signedIn.id!==account.id)return error('Sign out before upgrading another account.',409);
+  const v=await prepareVerifier(pepper,account.id,b.proof,b.salt,now);
+  // Conditional insert prevents a legacy key from ever replacing an existing
+  // password, even when two conversion requests race.
+  const change=db.prepare('INSERT INTO ca_passwords(account_id,client_salt,server_salt,verifier,scheme,changed_at) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ca_accounts WHERE id=? AND key_hash=?) ON CONFLICT(account_id) DO NOTHING')
+   .bind(v.accountId,v.clientSalt,v.serverSalt,v.verifier,v.scheme,v.now,account.id,keyHash);
+  return rotatePassword(db,account,v,change,now);
  }
  if(b.action==='account_create'){
   if(await signedInAccount(db,request))return error('Sign out before creating another account.',409);
   const username=typeof b.username==='string'?b.username.trim():'';
   if(!/^[A-Za-z0-9_]{3,20}$/.test(username))return error('Use 3–20 letters, numbers or underscores for your username.');
-  const withPassword=b.proof!==undefined||b.salt!==undefined;
-  if(withPassword&&(!passwords||!validProof(b.proof,b.salt)))return error('Password sign-in is unavailable or the credentials are invalid.',400);
-  if(passwords&&!await authAllowed(db,pepper,request,'signup',username))return error('Too many new accounts. Try again later.',429);
+  if(!passwords)return error('Account registration is temporarily unavailable.',503);
+  if(!validProof(b.proof,b.salt))return error('A password is required.',400);
+  if(!await authAllowed(db,pepper,request,'signup',username))return error('Too many new accounts. Try again later.',429);
   if(username.toLowerCase()==='bloomxd')return error('That username is reserved.',409);
   const occupied=await db.prepare('SELECT id FROM ca_accounts WHERE username=? COLLATE NOCASE').bind(username).first();
   if(occupied)return error('That username is already taken.',409);
-  const id=randomHex(16), key=randomHex(), token=randomHex();
-  const keyHash=await digest(key),tokenHash=await digest(token);
-  const verifier=withPassword?await prepareVerifier(pepper,id,b.proof,b.salt,now):null;
+  const id=randomHex(16),token=randomHex();
+  // Keep the old NOT NULL column compatible without issuing any secret key.
+  const keyHash='disabled:'+id,tokenHash=await digest(token);
+  const verifier=await prepareVerifier(pepper,id,b.proof,b.salt,now);
   try{
    await db.batch([
     db.prepare('INSERT INTO ca_accounts(id,username,key_hash,created_at) VALUES(?,?,?,?)').bind(id,username,keyHash,now),
-    ...(verifier?[saveVerifier(db,verifier)]:[]),
+    saveVerifier(db,verifier),
     ...RATING_CATEGORIES.map(c=>db.prepare('INSERT INTO ca_ratings(account_id,category,rating) VALUES(?,?,?)').bind(id,c,START_RATING)),
     db.prepare('INSERT INTO ca_sessions(token_hash,account_id,expires_at) VALUES(?,?,?)').bind(tokenHash,id,now+SESSION_MS)
    ]);
@@ -167,17 +205,11 @@ export async function accountAction(db,request,b,pepper){
    if(await db.prepare('SELECT id FROM ca_accounts WHERE username=? COLLATE NOCASE').bind(username).first())return error('That username is already taken.',409);
    throw e;
   }
-  // This is the only response that contains the sign-in key. It is never stored in plaintext.
-  return json({ok:true,passwordEnabled:passwords,account:await accountProfile(db,{id,username,created_at:now}),key},201,cookieValue(token));
+  return json({ok:true,passwordEnabled:true,account:await accountProfile(db,{id,username,created_at:now})},201,cookieValue(token));
  }
- if(b.action==='account_login'){
-  const key=typeof b.key==='string'?b.key.toLowerCase().replace(/[\s-]/g,''):'';
-  if(!validKey(key))return error('Invalid sign-in key.',401);
-  const account=await db.prepare('SELECT id,username,created_at FROM ca_accounts WHERE key_hash=?').bind(await digest(key)).first();
-  if(!account)return error('Invalid sign-in key.',401);
-  const token=await newSession(db,account,request,now);
-  return json({ok:true,passwordEnabled:passwords,account:await accountProfile(db,account)},200,cookieValue(token));
- }
+ // Reject old clients as well: legacy keys can only perform a one-time
+ // password conversion, never sign in or reset a password-enabled account.
+ if(b.action==='account_login')return error('Key sign-in has been retired. Sign in with your username and password, or upgrade an old key-only account.',410);
  if(b.action==='account_logout'){
   const token=sessionToken(request);
   if(token)await db.prepare('DELETE FROM ca_sessions WHERE token_hash=?').bind(await digest(token)).run();
