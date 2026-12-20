@@ -1,6 +1,6 @@
-# Chessalytic — upgraded static website
+# Chessalytic
 
-This release builds on the supplied Chess-Analysis-Site.zip. The original Stockfish 18 Lite single-threaded JS/WASM and opening database are unchanged. The original chess rules bundle and custom board piece drawings are retained.
+A browser-based chess workspace for analysis, training and local play, powered by Stockfish.
 
 ## Included
 
@@ -9,7 +9,8 @@ This release builds on the supplied Chess-Analysis-Site.zip. The original Stockf
 - Legal move exploration and engine continuation playback without modifying the original game.
 - Move explanations derived from actual engine scores and continuations, including captures, checks and material swings where applicable.
 - Position editor with piece palette, erase, starting/current positions, side to move, castling, en passant and move counters.
-- Training puzzles based on critical moves in the latest analyzed game, plus ten curated opening lines for either color.
+- Built-in mate-in-one puzzles, training from critical moves in the latest analyzed game, and ten opening lines.
+- Computer opponents with approximate difficulty settings and same-device two-player games. Online multiplayer is planned.
 - Local saved reviews, PGN/FEN download, copy FEN, shareable position links, browser print/PDF.
 - Dark and light themes, responsive layouts, keyboard move navigation, consistent visual language.
 
@@ -23,13 +24,10 @@ This release builds on the supplied Chess-Analysis-Site.zip. The original Stockf
 - stockfish-18-lite-single.js / .wasm — supplied original engine
 - favicon.svg — Chessalytic icon
 
-## Verification and limitations
+## Limitations
 
-- JavaScript syntax, file references and unique HTML IDs checked.
-- A Node test harness with DOM stubs and the actual supplied Stockfish executable tested real PGN analysis, FEN analysis, terminal checkmate, legal variation moves, the position editor, local save, puzzles and all ten opening lines.
 - Browser rendering and iPhone Safari behavior could not be verified in the available workspace. Test the deployed site in Safari before making it your only production version.
 - The engine's move classifications, accuracy, estimated playing ratings and explanations are heuristics, not official ratings, human coaching, or exact equivalents of other platforms' scores. The puzzle trainer expects the stored top engine move; other legal moves may also be strong. Phase boundaries are approximate.
 - A PGN is analyzed position by position using FEN, so repetition history may not be fully represented in the evaluations. The site reviews one game per input. Longer/deeper analysis can take considerable time.
 - Saved reviews and theme preference are stored locally in the browser and may disappear when browser data is cleared; no cross-device sync. Shared position links include the FEN in the URL fragment; they do not include the rest of a game.
-- No changes have been applied to a live GitHub or Cloudflare deployment.
 - Attribution is retained for Stockfish.js (GPL-3.0), chess.js, and Lichess chess-openings (CC0); upstream project links are in the footer. The provided engine binary and rules bundle were not rebuilt. Verify their applicable license notices and corresponding source requirements before public redistribution.

@@ -605,6 +605,7 @@
     home:['Home','Your personal chess workspace.',''],
     analysis:['Game analysis','Review your games, find the turning points, and explore better moves.','Analysis board'],
     editor:['Position editor','Create a custom chess position and send it to the engine.','Position setup'],
+    play:['Play chess','Challenge a computer or a friend on the same device.','Game board'],
     training:['Training','Practice critical moves from your games or memorize opening lines.','Training board'],
     library:['Your library','Open your saved analyses without running the engine again.','']
   };
@@ -612,6 +613,7 @@
     if(running&&next!==page){notify('Stop or finish the current analysis first.');return;}
     if(!pageInfo[next])next='home';
     if(page==='analysis'&&next!==page){analysisBoard=lastRender?.[0]||START_FEN;editorSource=analysisBoard;}
+    if(page==='play'&&next!=='play')stopBot();
     page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
     all('.site-tab').forEach(b=>{const active=b.dataset.page===next;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     for(const name of Object.keys(pageInfo))show(name+'-panel',name===next);
@@ -623,6 +625,7 @@
     if(next==='analysis'){if(session){goTo(ply);show('nav',true);show('status',true);}else if(positionSession)restoreFen();else{renderBoard(draftFen,null,null,null);setBar(50);text('eval-text','–');text('sub',draftFen===START_FEN?'Starting position':'Shared position');text('board-hint','Import a game to begin reviewing moves.');}updateBoardControls();}
     if(next==='editor'){loadEditor(editorSource);text('board-hint','Tap a square to place the selected piece.');}
     if(next==='training'){task=null;show('training-task',false);renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');text('board-hint','Select a practice mode to begin.');updatePuzzleInfo();}
+    if(next==='play'){if(playState){drawPlay();maybeBot();}else{renderBoard(START_FEN,null,null,null);text('sub','Choose an opponent');text('board-hint','Start a new game to play.');}}
     if(next==='library')renderLibrary();
     if(location.hash!=='#'+next)history.replaceState(null,'','#'+next);
   }
@@ -709,7 +712,7 @@
   function applyMoveFilter(){if(!session)return;const filter=$('move-filter').value;all('.mv',els.ml).forEach(b=>{const r=session.res[+b.dataset.ply-1];const dim=filter==='critical'?r.loss<5:filter==='best'?!['best','brilliant','great'].includes(r.key):false;b.classList.toggle('dimmed',dim);});}
   listen('move-filter','change',applyMoveFilter);
   /* ---------- interactive board ---------- */
-  function playableGame(){return page==='analysis'?variation?.game:page==='training'&&!task?.finished?task?.game:null;}
+  function playableGame(){return page==='analysis'?variation?.game:page==='training'&&!task?.finished?task?.game:page==='play'&&playState&&!playState.over&&!playState.busy&&(playState.mode==='local'||playState.game.turn()===playState.side)?playState.game:null;}
   function decorateBoard(){
     if(!els.board)return;const g=playableGame();const interactive=page==='editor'||!!g;
     els.board.classList.toggle('interactive',interactive&&!running);
@@ -730,6 +733,7 @@
     let from=selectedSquare;selectedSquare=null;
     if(page==='analysis'&&variation){try{const m=g.move({from,to:sq,promotion});sound(g.isCheck()?'check':m.captured?'capture':'move');if(uci(m)===variation.pv[variation.index])variation.index++;else{variation.pv=[];variation.index=0;}renderVariation();}catch(e){notify('That move is not legal.');}}
     else if(page==='training')handleTaskMove(from,sq,promotion);
+    else if(page==='play'&&playableGame()===g){try{const m=g.move({from,to:sq,promotion});sound(g.isCheck()?'check':m.captured?'capture':'move');drawPlay();maybeBot();}catch(e){notify('That move is not legal.');}}
   }
   els.board.addEventListener('click',e=>{let s=e.target.closest('[data-square]');if(s)boardClick(s.dataset.square);});
   els.board.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){let s=e.target.closest('[data-square]');if(s){e.preventDefault();boardClick(s.dataset.square);}}});
@@ -776,20 +780,42 @@
   $('opening-select').innerHTML=openingLines.map((l,i)=>'<option value="'+i+'">'+esc(l[0])+'</option>').join('');
   function setTrainingMode(mode){clearBoardFeedback();trainingMode=mode;task=null;selectedSquare=null;show('training-task',false);show('puzzle-options',mode==='puzzle');show('opening-options',mode==='opening');$('mode-puzzle').classList.toggle('active',mode==='puzzle');$('mode-opening').classList.toggle('active',mode==='opening');renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');updatePuzzleInfo();}
   listen('mode-puzzle','click',()=>setTrainingMode('puzzle'));listen('mode-opening','click',()=>setTrainingMode('opening'));
-  function updatePuzzleInfo(){const count=criticalMoves().length;text('puzzle-info',count?count+' available position'+(count===1?'':'s')+' from your latest game.':'Analyze a game with inaccuracies or mistakes first.');$('start-puzzles').disabled=!count;}
-  function startPuzzles(){puzzles=criticalMoves().slice(0,20);if(!puzzles.length){notify('No practice positions available.');return;}puzzleIndex=0;solvedPuzzles=0;loadPuzzle();}
-  function loadPuzzle(){clearBoardFeedback();const p=puzzles[puzzleIndex],E=session.E[p.i];task={kind:'puzzle',game:new Chess(p.m.before),fen:p.m.before,expected:E.lines[0].pv[0],line:E.lines[0].pv.slice(),finished:false,assisted:false};selectedSquare=null;setFlipped(task.game.turn()==='b');show('training-task',true);show('next-task',false);text('task-title','Find the engine’s best move');text('task-progress',(puzzleIndex+1)+' / '+puzzles.length);text('task-instruction',sideName(task.game.turn())+' to move · from '+moveName(p.m));text('task-feedback','Select a piece and make your move.');drawTask();}
+  const builtInFens=[
+    '6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1',
+    '7k/5Q2/6K1/8/8/8/8/8 w - - 0 1',
+    '8/8/8/8/8/6k1/5q2/7K b - - 0 1',
+    '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1',
+    '4r1k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1',
+    '7k/8/5KQ1/8/8/8/8/8 w - - 0 1'
+  ];
+  function builtInPuzzles(){return builtInFens.map(fen=>{const g=new Chess(fen),answers=g.moves({verbose:true}).filter(m=>m.san.endsWith('#')).map(uci);return {fen,answers,expected:answers[0],label:'Mate in one'};}).filter(p=>p.answers.length);}
+  function gamePuzzles(){return criticalMoves().slice(0,20).map(p=>({fen:p.m.before,expected:session.E[p.i].lines[0].pv[0],label:'From '+moveName(p.m)})).filter(p=>p.expected);}
+  function updatePuzzleInfo(){const count=gamePuzzles().length;text('puzzle-info',builtInPuzzles().length+' built-in puzzles available'+(count?' · '+count+' from your latest game.':'. No analysis required.'));$('start-puzzles').disabled=false;}
+  function startPuzzles(){puzzles=[...gamePuzzles(),...builtInPuzzles()];puzzleIndex=0;solvedPuzzles=0;loadPuzzle();}
+  function loadPuzzle(){clearBoardFeedback();const p=puzzles[puzzleIndex];task={kind:'puzzle',game:new Chess(p.fen),fen:p.fen,expected:p.expected,answers:p.answers||[p.expected],finished:false,assisted:false};selectedSquare=null;setFlipped(task.game.turn()==='b');show('training-task',true);show('next-task',false);text('task-title',p.answers?'Find checkmate in one':'Find the engine’s best move');text('task-progress',(puzzleIndex+1)+' / '+puzzles.length);text('task-instruction',sideName(task.game.turn())+' to move · '+p.label);text('task-feedback','Select a piece and make your move.');drawTask();}
   function startOpening(){clearBoardFeedback();const l=openingLines[+$('opening-select').value],side=$('opening-side').value;const g=new Chess(),moves=[];try{for(const san of l[1].split(' '))moves.push(uci(g.move(san)));}catch(e){notify('This opening line is unavailable.');return;}task={kind:'opening',game:new Chess(),moves,side,index:0,finished:false,name:l[0]};selectedSquare=null;setFlipped(side==='b');show('training-task',true);show('next-task',false);text('task-title',l[0]);text('task-instruction','Reproduce the selected line as '+sideName(side)+'. Other legal moves may also be good.');text('task-feedback','Find the next move in the repertoire.');advanceOpening();}
   function advanceOpening(){while(task.index<task.moves.length&&task.game.turn()!==task.side){moveUci(task.game,task.moves[task.index++]);}if(task.index===task.moves.length){task.finished=true;text('task-feedback','Opening complete! Restart to practice again.');}text('task-progress',task.index+' / '+task.moves.length);drawTask();}
   function setFlipped(value){flipped=value;els.flip.setAttribute('aria-pressed',String(value));$('evalbar').classList.toggle('inv',value);}
   function drawTask(arrow=null){const last=task.game.history({verbose:true}).at(-1);renderBoard(task.game.fen(),last,null,arrow);text('sub',task.finished?'Practice complete':sideName(task.game.turn())+' to move');text('board-hint',task.finished?'Restart or continue to the next puzzle.':'Tap a piece and then its destination square.');$('hint').disabled=task.finished;$('reveal').disabled=task.finished;decorateBoard();}
-  function handleTaskMove(from,to,promotion){if(!task||task.finished)return;const u=from+to+(promotion||''),expected=task.kind==='puzzle'?task.expected:task.moves[task.index];if(u!==expected){text('task-feedback',task.kind==='puzzle'?'Not the engine’s top move for this position. Try again.':'That is not the move in this repertoire line. Try again.');drawTask();boardFeedback('wrong','✕ Not quite — try again.',from,to);sound('wrong');return;}moveUci(task.game,u);sound('correct');if(task.kind==='puzzle'){task.finished=true;if(!task.assisted)solvedPuzzles++;text('task-feedback',task.assisted?'Correct with help. '+solvedPuzzles+' solved unaided.':'Correct! '+solvedPuzzles+' solved unaided.');show('next-task',true);text('next-task',puzzleIndex+1===puzzles.length?'Finish practice':'Next puzzle');drawTask();boardFeedback('correct','✓ Correct! Best move found.',from,to);show('board-next',true);text('board-next',puzzleIndex+1===puzzles.length?'Finish practice →':'Next puzzle →');}else{task.index++;text('task-feedback','Correct. Find the next move.');advanceOpening();boardFeedback('correct',task.finished?'✓ Opening complete!':'✓ Correct! Keep going.',from,to);}}
+  function handleTaskMove(from,to,promotion){if(!task||task.finished)return;const u=from+to+(promotion||''),expected=task.kind==='puzzle'?task.expected:task.moves[task.index];if(task.kind==='puzzle'?!task.answers.includes(u):u!==expected){text('task-feedback',task.kind==='puzzle'?'Not the engine’s top move for this position. Try again.':'That is not the move in this repertoire line. Try again.');drawTask();boardFeedback('wrong','✕ Not quite — try again.',from,to);sound('wrong');return;}moveUci(task.game,u);sound('correct');if(task.kind==='puzzle'){task.finished=true;if(!task.assisted)solvedPuzzles++;text('task-feedback',task.assisted?'Correct with help. '+solvedPuzzles+' solved unaided.':'Correct! '+solvedPuzzles+' solved unaided.');show('next-task',true);text('next-task',puzzleIndex+1===puzzles.length?'Finish practice':'Next puzzle');drawTask();boardFeedback('correct','✓ Correct! Best move found.',from,to);show('board-next',true);text('board-next',puzzleIndex+1===puzzles.length?'Finish practice →':'Next puzzle →');}else{task.index++;text('task-feedback','Correct. Find the next move.');advanceOpening();boardFeedback('correct',task.finished?'✓ Opening complete!':'✓ Correct! Keep going.',from,to);}}
   listen('start-puzzles','click',startPuzzles);listen('start-opening','click',startOpening);
   listen('hint','click',()=>{if(!task||task.finished)return;const u=task.kind==='puzzle'?task.expected:task.moves[task.index];task.assisted=true;selectedSquare=u.slice(0,2);text('task-feedback','Hint: move the piece on '+selectedSquare+'.');decorateBoard();});
   listen('reveal','click',()=>{if(!task||task.finished)return;const u=task.kind==='puzzle'?task.expected:task.moves[task.index];task.assisted=true;text('task-feedback','Recommended move: '+uciSan(task.game.fen(),u)+'. Play it to continue.');drawTask(u);});
   listen('next-task','click',()=>{if(++puzzleIndex<puzzles.length)loadPuzzle();else{clearBoardFeedback();boardFeedback('correct','✓ Practice complete!');text('task-title','Practice complete');text('task-progress',puzzles.length+' / '+puzzles.length);text('task-feedback',solvedPuzzles+' of '+puzzles.length+' solved without hints or answers.');show('next-task',false);puzzleIndex=puzzles.length-1;}});
   listen('restart-task','click',()=>{if(trainingMode==='opening')startOpening();else startPuzzles();});
   listen('practice-game','click',()=>{switchPage('training');setTrainingMode('puzzle');startPuzzles();});
+  /* Local play: independent Stockfish worker; no interference with analysis. */
+  let playState=null, botEngine=null, botEpoch=0;
+  function stopBot(){botEpoch++;if(botEngine){botEngine.w.terminate();botEngine=null;}if(playState)playState.busy=false;}
+  function drawPlay(){const s=playState,g=s.game; if(g.isGameOver())s.over=true; const last=g.history({verbose:true}).at(-1);renderBoard(g.fen(),last,null,null);show('play-game',true);text('play-opponent',s.mode==='local'?'Local game':s.level+' · approximate');let status=s.result||(g.isCheckmate()?sideName(g.turn()==='w'?'b':'w')+' wins by checkmate':g.isDraw()?'Draw':s.busy?'Computer thinking…':sideName(g.turn())+' to move'+(g.isCheck()?' · Check':''));text('play-status',status);text('sub',status);text('board-hint',s.over?'Game complete. Review or start again.':'Select a piece, then its destination.');$('play-moves').textContent=g.history().map((m,i)=>(i%2===0?Math.floor(i/2)+1+'. ':'')+m).join(' ');$('play-undo').disabled=!last;$('play-resign').disabled=s.over;}
+  function chooseBotMove(e,g,level){return new Promise((resolve,reject)=>{let timer;const done=(err,m)=>{clearTimeout(timer);e.listeners=e.listeners.filter(x=>x!==fn);err?reject(err):resolve(m);};const fn=(line,err)=>{if(err)done(Error(err));else if(line?.startsWith('bestmove '))done(null,line.split(' ')[1]);};e.listeners.push(fn);timer=setTimeout(()=>done(Error('Computer timed out')),30000);const skill=level>=3200?20:Math.max(0,Math.min(19,Math.round((level-800)/90)));e.send('setoption name Skill Level value '+skill);e.send('setoption name MultiPV value 1');e.send('position startpos'+(g.history({verbose:true}).length?' moves '+g.history({verbose:true}).map(uci).join(' '):''));e.send('go depth '+(level>=3200?15:level>=2000?11:8));});}
+  async function maybeBot(){const s=playState;if(page!=='play'||!s||s.over||s.busy||s.mode!=='bot'||s.game.turn()===s.side)return;const token=++botEpoch;s.busy=true;drawPlay();try{let u;const moves=s.game.moves({verbose:true});if(s.level<=800&&Math.random()<(s.level===400?.75:.35)){await new Promise(r=>setTimeout(r,250));u=uci(moves[Math.floor(Math.random()*moves.length)]);}else{if(!botEngine){botEngine=new Engine();await botEngine.init();}if(token!==botEpoch)return;u=await chooseBotMove(botEngine,s.game,s.level);}if(token!==botEpoch||page!=='play'||s!==playState)return;const m=moveUci(s.game,u);s.busy=false;sound(s.game.isCheck()?'check':m.captured?'capture':'move');drawPlay();}catch(e){if(token!==botEpoch)return;stopBot();drawPlay();text('play-status','Computer unavailable. Undo or start a new game.');}}
+  listen('play-mode','change',()=>show('bot-settings',$('play-mode').value==='bot'));
+  listen('play-start','click',()=>{stopBot();const side=$('play-side').value;playState={game:new Chess(),mode:$('play-mode').value,level:+$('bot-level').value,side:side==='random'?(Math.random()<.5?'w':'b'):side,busy:false,over:false,result:''};selectedSquare=null;setFlipped(playState.mode==='bot'&&playState.side==='b');sound();drawPlay();maybeBot();});
+  listen('play-undo','click',()=>{const s=playState;if(!s)return;stopBot();s.game.undo();if(s.mode==='bot'&&s.game.turn()!==s.side&&s.game.history().length)s.game.undo();s.over=false;s.result='';selectedSquare=null;drawPlay();maybeBot();});
+  listen('play-resign','click',()=>{if(!playState)return;stopBot();playState.over=true;playState.result=(playState.mode==='bot'?sideName(playState.side):sideName(playState.game.turn()))+' resigned';drawPlay();});
+  listen('play-export','click',()=>{if(playState)download('chessalytic-play.pgn',playState.game.pgn());});
+  listen('play-review','click',()=>{if(!playState)return;const pgn=playState.game.pgn();switchPage('analysis');els.input.value=pgn;setImportOpen(true);showMsg('Game loaded. Select Analyze game.',true);});
   /* ---------- saved reviews / exports ---------- */
   function getSaved(){const data=safeRead(storageKey,[]);return Array.isArray(data)?data.filter(x=>x&&x.id&&(x.type==='pgn'||x.type==='fen')):[];}
   function saveReview(){if(running)return;if(!session&&!positionSession)return;const S=session||positionSession;let name=session?((S.headers.White&&S.headers.White!=='?'?S.headers.White:'White')+' vs '+(S.headers.Black&&S.headers.Black!=='?'?S.headers.Black:'Black')):'Custom position';let list=getSaved(),existing=list.find(x=>x.data.input===S.input&&x.data.depth===S.depth);if(existing){notify('This review is already saved.');return;}list.unshift({id:Date.now().toString(36),name,type:session?'pgn':'fen',date:Date.now(),data:S});if(!safeWrite(storageKey,list)){notify('Could not save: browser storage may be full.');return;}notify('Review saved to your library.');}
