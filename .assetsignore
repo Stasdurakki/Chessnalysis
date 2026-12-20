@@ -1,0 +1,16 @@
+_worker.js
+_routes.json
+wrangler.jsonc
+wrangler.json
+wrangler.toml
+README.md
+.assetsignore
+.git
+.github
+.wrangler
+node_modules
+.env*
+.dev.vars*
+package.json
+package-lock.json
+*.zip

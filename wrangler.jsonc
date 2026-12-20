@@ -1,0 +1,17 @@
+{
+  "name": "chessalytic",
+  "main": "_worker.js",
+  "compatibility_date": "2026-12-20",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/online"]
+  },
+  "d1_databases": [
+    {
+      "binding": "CHESS_DB",
+      "database_name": "chessalytic-online",
+      "database_id": "f9ba69ec-0741-4af5-aa6e-d4049253b08a"
+    }
+  ]
+}
