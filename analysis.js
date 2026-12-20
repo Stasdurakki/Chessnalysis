@@ -1149,21 +1149,49 @@
       return {...result,status:r.status};
     }catch(e){return {ok:false,status:0,error:'Connection lost. Check your internet and reconnect.'};}finally{clearTimeout(timeout);}
   }
-  /* Account identity is carried by an HttpOnly same-origin session cookie. */
-  let accountData=null,accountBusy=false,accountLoaded=false,accountMode='create',accountNewKey=null;
+  /* Passwords are stretched on the device. The derived proof is transmitted over HTTPS;
+     it is never stored locally or printed to logs. Authentication sessions are HttpOnly. */
+  let accountData=null,accountBusy=false,accountLoaded=false,accountMode='create',accountNewKey=null,accountPasswords=false,accountLoginMethod='password',accountSecurityOpen=false;
   const accountCategories=[['bullet','Bullet','⚡'],['blitz','Blitz','♞'],['rapid','Rapid','◷'],['classical','Classical','♜']];
+  const accountSecretIds=['account-create-password','account-create-confirm','account-login-password','account-key-input','account-security-recovery','account-security-password','account-security-confirm'];
+  const asHex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+  function passwordCheck(password,confirmPassword){
+    if(password.length<15||password.length>128)throw Error('Choose a password with 15–128 characters.');
+    if(password!==confirmPassword)throw Error('The passwords do not match.');
+    const normalized=password.toLowerCase().replace(/[^a-z0-9]/g,'');
+    if(/^(password|qwerty|123456789|letmein|iloveyou|admin|chessalytic)+[0-9]*$/.test(normalized)||/^(.)\1{14,}$/.test(password))throw Error('Choose a less predictable password.');
+  }
+  async function passwordProof(password,salt=asHex(crypto.getRandomValues(new Uint8Array(16)))){
+    if(!/^[0-9a-f]{32}$/.test(salt))throw Error('Invalid password parameters.');
+    if(!globalThis.crypto?.subtle)throw Error('A secure browser connection is required.');
+    const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),{name:'PBKDF2'},false,['deriveBits']);
+    const saltBytes=new Uint8Array(salt.match(/../g).map(x=>parseInt(x,16)));
+    const proof=asHex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:saltBytes,iterations:600000,hash:'SHA-256'},key,256));
+    return {proof,salt};
+  }
+  function clearAccountSecrets(){for(const id of accountSecretIds)$(id).value='';}
   function accountNotice(message='',kind='info'){const el=$('account-status');text('account-status',message);el.dataset.kind=kind;show('account-status',!!message);}
-  function accountModeSet(mode){accountMode=mode;accountRender();accountNotice('');}
+  function accountModeSet(mode){accountMode=mode;clearAccountSecrets();accountRender();accountNotice('');}
   function accountRender(){
     show('account-loading',!accountLoaded);show('account-auth',accountLoaded&&!accountData);
     show('account-profile',accountLoaded&&!!accountData);show('account-ratings',accountLoaded&&!!accountData);show('account-recovery',!!accountNewKey);
-    show('account-create-form',accountMode==='create');show('account-login-form',accountMode==='login');
+    show('account-create-form',accountMode==='create');
+    show('account-create-password-fields',accountPasswords);show('account-password-unavailable',!accountPasswords);
+    show('account-password-login-form',accountMode==='login'&&accountPasswords&&accountLoginMethod==='password');
+    show('account-login-form',accountMode==='login'&&(!accountPasswords||accountLoginMethod==='key'));
+    show('account-login-password-option',accountPasswords);
     for(const mode of ['create','login']){const b=$('account-'+mode+'-tab');b.classList.toggle('active',accountMode===mode);b.setAttribute('aria-pressed',String(accountMode===mode));}
-    for(const id of ['account-create-submit','account-login-submit','account-create-tab','account-login-tab','account-logout','account-username','account-key-input'])$(id).disabled=accountBusy;
+    for(const id of ['account-create-submit','account-login-submit','account-password-login-submit','account-create-tab','account-login-tab','account-logout','account-username','account-login-username','account-security-submit','account-security-toggle',...accountSecretIds])$(id).disabled=accountBusy;
+    for(const id of ['account-create-password','account-create-confirm']){$(id).required=accountPasswords;$(id).disabled=accountBusy||!accountPasswords;}
     $('account-shortcut').classList.toggle('signed-in',!!accountData);
     $('account-shortcut').title=accountData?'Account · '+accountData.username:'Your chess account';
     if(accountNewKey)text('account-recovery-key',accountNewKey.match(/.{1,8}/g).join('-'));else text('account-recovery-key','');
+    show('account-security',accountLoaded&&!!accountData);
+    show('account-security-form',accountPasswords&&!!accountData&&accountSecurityOpen);
+    $('account-security-toggle').disabled=accountBusy||!accountPasswords;
     if(!accountData)return;
+    text('account-security-status',accountData.hasPassword?'Password sign-in and recovery key enabled.':accountPasswords?'Add a password without changing your username, Elo or recovery key.':'Password sign-in is being configured. Your recovery key continues to work.');
+    text('account-security-toggle',accountData.hasPassword?'Change password':'Set password');
     text('account-display-name',accountData.username);text('account-since','Member since '+new Date(accountData.createdAt).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
     text('account-total-games',accountData.ratings.reduce((n,r)=>n+r.games,0));
     const grid=$('account-rating-grid');grid.replaceChildren();
@@ -1179,25 +1207,38 @@
   async function accountRequest(action,extra={}){
     if(accountBusy)return;
     accountBusy=true;accountNotice('');accountRender();
-    const res=await onlineAPI({action,...extra});
+    let res;
+    try{const payload=typeof extra==='function'?await extra():extra;res=await onlineAPI({action,...payload});}
+    catch(e){res={ok:false,error:e?.message||'Unable to prepare secure sign-in.'};}
     accountBusy=false;accountLoaded=true;
-    if(res.ok){accountData=res.account||null;if(res.key)accountNewKey=res.key;if(!accountData)accountNewKey=null;accountNotice('');}
-    else accountNotice(res.error||'Could not connect to your account. Try again.','error');
-    $('account-key-input').value='';
-    accountRender();
+    if(res.ok){
+      accountData=res.account||null;if(typeof res.passwordEnabled==='boolean')accountPasswords=res.passwordEnabled;
+      if(res.key)accountNewKey=res.key;if(!accountData){accountNewKey=null;accountSecurityOpen=false;}
+      if(action==='account_password_set')accountSecurityOpen=false;accountNotice('');
+    }else accountNotice(res.error||'Could not connect to your account. Try again.','error');
+    clearAccountSecrets();accountRender();
     if(res.ok&&action==='account_create'){notify('Account created');$('account-recovery').scrollIntoView({block:'nearest',behavior:'smooth'});}
-    if(res.ok&&action==='account_login')notify('Signed in');
+    if(res.ok&&['account_login','account_password_login'].includes(action))notify('Signed in');
+    if(res.ok&&action==='account_password_set')notify('Password saved. Other sessions signed out.');
     if(res.ok&&action==='account_logout')notify('Signed out');
   }
   function accountRefresh(){if(!accountBusy)accountRequest('account_me');}
   listen('account-create-tab','click',()=>accountModeSet('create'));
   listen('account-login-tab','click',()=>accountModeSet('login'));
-  listen('account-create-form','submit',e=>{e.preventDefault();accountRequest('account_create',{username:$('account-username').value.trim()});});
+  listen('account-create-form','submit',e=>{e.preventDefault();const username=$('account-username').value.trim(),password=$('account-create-password').value,confirmPassword=$('account-create-confirm').value;accountRequest('account_create',async()=>{if(!accountPasswords)return {username};passwordCheck(password,confirmPassword);return {username,...await passwordProof(password)};});});
+  listen('account-password-login-form','submit',e=>{e.preventDefault();const username=$('account-login-username').value.trim(),password=$('account-login-password').value;accountRequest('account_password_login',async()=>{const params=await onlineAPI({action:'account_password_params',username});if(!params.ok||params.iterations!==600000)throw Error(params.error||'Unable to prepare secure sign-in.');return {username,...await passwordProof(password,params.salt)};});});
+  listen('account-login-key-option','click',()=>{accountLoginMethod='key';clearAccountSecrets();accountNotice('');accountRender();});
+  listen('account-login-password-option','click',()=>{accountLoginMethod='password';clearAccountSecrets();accountNotice('');accountRender();});
   listen('account-login-form','submit',e=>{e.preventDefault();accountRequest('account_login',{key:$('account-key-input').value.trim()});});
-  listen('account-toggle-key','click',()=>{const input=$('account-key-input'),reveal=input.type==='password';input.type=reveal?'text':'password';text('account-toggle-key',reveal?'Hide':'Show');$('account-toggle-key').setAttribute('aria-label',reveal?'Hide sign-in key':'Show sign-in key');});
+  function toggleSecret(inputId,buttonId){const input=$(inputId),reveal=input.type==='password';input.type=reveal?'text':'password';text(buttonId,reveal?'Hide':'Show');$(buttonId).setAttribute('aria-label',reveal?'Hide secret':'Show secret');}
+  listen('account-toggle-key','click',()=>toggleSecret('account-key-input','account-toggle-key'));
+  listen('account-toggle-password','click',()=>toggleSecret('account-login-password','account-toggle-password'));
+  listen('account-security-toggle','click',()=>{accountSecurityOpen=!accountSecurityOpen;clearAccountSecrets();accountRender();});
+  listen('account-security-cancel','click',()=>{accountSecurityOpen=false;clearAccountSecrets();accountRender();});
+  listen('account-security-form','submit',e=>{e.preventDefault();const recoveryKey=$('account-security-recovery').value.trim(),password=$('account-security-password').value,confirmPassword=$('account-security-confirm').value;accountRequest('account_password_set',async()=>{passwordCheck(password,confirmPassword);return {recoveryKey,...await passwordProof(password)};});});
   listen('account-copy-key','click',()=>{if(accountNewKey)copy(accountNewKey);});
-  listen('account-key-saved','click',()=>{accountNewKey=null;accountRender();notify('Sign-in key hidden');});
-  listen('account-logout','click',()=>{if(accountNewKey&&!confirm('Have you saved your sign-in key? It cannot be retrieved after signing out.'))return;accountRequest('account_logout');});
+  listen('account-key-saved','click',()=>{accountNewKey=null;accountRender();notify('Recovery key hidden');});
+  listen('account-logout','click',()=>{if(accountNewKey&&!confirm('Have you saved your recovery key? It cannot be retrieved after signing out.'))return;accountRequest('account_logout');});
   let rankAccount=null,rankQueue=null,rankBusy=false,rankLoaded=false,rankTimer=null,rankCancelOnLeave=false;
   const rankCategory=control=>({'1+0':'bullet','3+2':'blitz','5+0':'blitz','5+3':'blitz','10+0':'rapid','15+10':'rapid','30+0':'classical'})[control];
   function rankInfo(msg=''){text('ranked-info',msg);show('ranked-info',!!msg);}

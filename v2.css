@@ -235,3 +235,5 @@ button,.hub-time,.hub-tool,.nav button,.site-tab{transition:background .16s ease
 .online-private-setup{padding-top:4px}
 
 .ranked-rating-result{display:flex;justify-content:space-between;align-items:center;gap:9px;background:color-mix(in srgb,var(--accent) 8%,var(--field));border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));padding:12px;border-radius:10px;font-size:13px;color:var(--muted)}.ranked-rating-result strong{color:var(--accent);font-size:17px;font-variant-numeric:tabular-nums}
+
+.account-password-fields{display:flex;flex-direction:column;gap:10px}.account-password-fields .meta,.account-security .meta{margin:3px 0;line-height:1.5}.account-security .section-head{align-items:flex-start}.account-security .account-form{padding-top:12px;border-top:1px solid var(--line)}.account-security .button-row{flex-wrap:wrap}.account-password-fields input{font-size:16px}

@@ -1,5 +1,6 @@
 _worker.js
 _accounts.js
+_passwords.js
 _matchmaking.js
 _routes.json
 wrangler.jsonc

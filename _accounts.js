@@ -1,3 +1,4 @@
+import {passwordSchema,passwordEnabled,validProof,validUsername,prepareVerifier,saveVerifier,passwordParams,verifyPassword,authAllowed} from './_passwords.js';
 /* Chessalytic accounts and rating foundation. Server-only module. */
 export const RATING_CATEGORIES=Object.freeze(['bullet','blitz','rapid','classical']);
 export const START_RATING=1000;
@@ -30,7 +31,7 @@ const SCHEMAS=[
 let schemaPromise=null;
 export async function accountSchema(db){
  if(!schemaPromise)schemaPromise=db.batch(SCHEMAS.map(s=>db.prepare(s))).catch(e=>{schemaPromise=null;throw e;});
- await schemaPromise;
+ await schemaPromise;await passwordSchema(db);
 }
 export async function digest(value){const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));return hex(bytes);}
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
@@ -46,7 +47,8 @@ export async function signedInAccount(db,request){
 }
 export async function accountProfile(db,account){
  const rows=await db.prepare('SELECT category,rating,games,wins,draws,losses FROM ca_ratings WHERE account_id=?').bind(account.id).all();
- return {username:account.username,createdAt:account.created_at,ratings:RATING_CATEGORIES.map(category=>rows.results.find(r=>r.category===category)||{category,rating:START_RATING,games:0,wins:0,draws:0,losses:0})};
+ const password=await db.prepare('SELECT account_id FROM ca_passwords WHERE account_id=?').bind(account.id).first();
+ return {username:account.username,createdAt:account.created_at,hasPassword:!!password,ratings:RATING_CATEGORIES.map(category=>rows.results.find(r=>r.category===category)||{category,rating:START_RATING,games:0,wins:0,draws:0,losses:0})};
 }
 async function newSession(db,account,request,now){
  const token=randomHex(), tokenHash=await digest(token),previous=sessionToken(request);
@@ -56,24 +58,61 @@ async function newSession(db,account,request,now){
  await db.batch(statements);
  return token;
 }
-export async function accountAction(db,request,b){
+export async function accountAction(db,request,b,pepper){
  await accountSchema(db);
- const now=Date.now();
+ const now=Date.now(),passwords=passwordEnabled(pepper);
  if(b.action==='account_me'){
   const account=await signedInAccount(db,request);
-  return json({ok:true,account:account?await accountProfile(db,account):null});
+  return json({ok:true,passwordEnabled:passwords,account:account?await accountProfile(db,account):null});
+ }
+ if(b.action==='account_password_params'){
+  if(!passwords)return error('Password sign-in is not enabled yet.',503);
+  const username=typeof b.username==='string'?b.username.trim():'';
+  if(!validUsername(username))return error('Invalid username or password.',401);
+  if(!await authAllowed(db,pepper,request,'params',username))return error('Too many attempts. Try again later.',429);
+  return json({ok:true,...await passwordParams(db,pepper,username)});
+ }
+ if(b.action==='account_password_login'){
+  if(!passwords)return error('Password sign-in is unavailable. Use your recovery key.',503);
+  const username=typeof b.username==='string'?b.username.trim():'';
+  if(!validUsername(username)||!validProof(b.proof,b.salt))return error('Invalid username or password.',401);
+  if(!await authAllowed(db,pepper,request,'login',username))return error('Too many attempts. Try again in a few minutes or use your recovery key.',429);
+  const account=await verifyPassword(db,pepper,username,b.proof,b.salt);
+  if(!account)return error('Invalid username or password.',401);
+  const token=await newSession(db,account,request,now);
+  return json({ok:true,passwordEnabled:true,account:await accountProfile(db,account)},200,cookieValue(token));
+ }
+ if(b.action==='account_password_set'){
+  if(!passwords)return error('Password sign-in is not enabled yet.',503);
+  const account=await signedInAccount(db,request);
+  if(!account)return error('Sign in first.',401);
+  if(!validProof(b.proof,b.salt))return error('Invalid password credentials.');
+  if(!await authAllowed(db,pepper,request,'login',account.username))return error('Too many attempts. Try again later.',429);
+  const recovery=typeof b.recoveryKey==='string'?b.recoveryKey.toLowerCase().replace(/[\s-]/g,''):'';
+  if(!validKey(recovery)||!await db.prepare('SELECT id FROM ca_accounts WHERE id=? AND key_hash=?').bind(account.id,await digest(recovery)).first())return error('Your current recovery key is required.',401);
+  const verifier=await prepareVerifier(pepper,account.id,b.proof,b.salt,now);
+  const token=randomHex(),tokenHash=await digest(token);
+  await db.batch([saveVerifier(db,verifier),
+   db.prepare('DELETE FROM ca_sessions WHERE account_id=?').bind(account.id),
+   db.prepare('INSERT INTO ca_sessions(token_hash,account_id,expires_at) VALUES(?,?,?)').bind(tokenHash,account.id,now+SESSION_MS)]);
+  return json({ok:true,passwordEnabled:true,account:await accountProfile(db,account)},200,cookieValue(token));
  }
  if(b.action==='account_create'){
   if(await signedInAccount(db,request))return error('Sign out before creating another account.',409);
   const username=typeof b.username==='string'?b.username.trim():'';
   if(!/^[A-Za-z0-9_]{3,20}$/.test(username))return error('Use 3–20 letters, numbers or underscores for your username.');
+  const withPassword=b.proof!==undefined||b.salt!==undefined;
+  if(withPassword&&(!passwords||!validProof(b.proof,b.salt)))return error('Password sign-in is unavailable or the credentials are invalid.',400);
+  if(passwords&&!await authAllowed(db,pepper,request,'signup',username))return error('Too many new accounts. Try again later.',429);
   const occupied=await db.prepare('SELECT id FROM ca_accounts WHERE username=? COLLATE NOCASE').bind(username).first();
   if(occupied)return error('That username is already taken.',409);
   const id=randomHex(16), key=randomHex(), token=randomHex();
   const keyHash=await digest(key),tokenHash=await digest(token);
+  const verifier=withPassword?await prepareVerifier(pepper,id,b.proof,b.salt,now):null;
   try{
    await db.batch([
     db.prepare('INSERT INTO ca_accounts(id,username,key_hash,created_at) VALUES(?,?,?,?)').bind(id,username,keyHash,now),
+    ...(verifier?[saveVerifier(db,verifier)]:[]),
     ...RATING_CATEGORIES.map(c=>db.prepare('INSERT INTO ca_ratings(account_id,category,rating) VALUES(?,?,?)').bind(id,c,START_RATING)),
     db.prepare('INSERT INTO ca_sessions(token_hash,account_id,expires_at) VALUES(?,?,?)').bind(tokenHash,id,now+SESSION_MS)
    ]);
@@ -82,7 +121,7 @@ export async function accountAction(db,request,b){
    throw e;
   }
   // This is the only response that contains the sign-in key. It is never stored in plaintext.
-  return json({ok:true,account:{username,createdAt:now,ratings:RATING_CATEGORIES.map(category=>({category,rating:START_RATING,games:0,wins:0,draws:0,losses:0}))},key},201,cookieValue(token));
+  return json({ok:true,passwordEnabled:passwords,account:{username,createdAt:now,hasPassword:withPassword,ratings:RATING_CATEGORIES.map(category=>({category,rating:START_RATING,games:0,wins:0,draws:0,losses:0}))},key},201,cookieValue(token));
  }
  if(b.action==='account_login'){
   const key=typeof b.key==='string'?b.key.toLowerCase().replace(/[\s-]/g,''):'';
@@ -90,12 +129,12 @@ export async function accountAction(db,request,b){
   const account=await db.prepare('SELECT id,username,created_at FROM ca_accounts WHERE key_hash=?').bind(await digest(key)).first();
   if(!account)return error('Invalid sign-in key.',401);
   const token=await newSession(db,account,request,now);
-  return json({ok:true,account:await accountProfile(db,account)},200,cookieValue(token));
+  return json({ok:true,passwordEnabled:passwords,account:await accountProfile(db,account)},200,cookieValue(token));
  }
  if(b.action==='account_logout'){
   const token=sessionToken(request);
   if(token)await db.prepare('DELETE FROM ca_sessions WHERE token_hash=?').bind(await digest(token)).run();
-  return json({ok:true,account:null},200,cookieValue('',0));
+  return json({ok:true,passwordEnabled:passwords,account:null},200,cookieValue('',0));
  }
  return error('Unknown account action.',404);
 }

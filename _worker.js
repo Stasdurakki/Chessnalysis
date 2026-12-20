@@ -191,7 +191,7 @@ export default {
    if(typeof b.action==='string'&&b.action.startsWith('account_')){
     if(origin!==url.origin)return error('Same-origin request required.',403);
     if(b.action==='account_me'){await schema(env.CHESS_DB);await settleAccountRanked(env.CHESS_DB,request,{readRoom,settleClock,view,queryRoom});}
-    return await accountAction(env.CHESS_DB,request,b);
+    return await accountAction(env.CHESS_DB,request,b,env.AUTH_PEPPER);
    }
    await schema(env.CHESS_DB);
    if(b.ranked===true||typeof b.action==='string'&&b.action.startsWith('rank_')){
