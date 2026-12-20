@@ -1,26 +1,39 @@
-# Chessalytic 2.0
+# Chessalytic
 
-A free, account-free chess workspace for game review, tactics, openings and local play. Chessalytic runs Stockfish on the device rather than sending game notation to an analysis server.
+Chessalytic is a free, account-free chess analysis and training platform. Review your games, understand mistakes, practice tactics and openings, or challenge a computer opponent — all in one browser-based workspace.
 
-## What's new in 2.0
+## Features
 
-- A unified interface with mobile bottom navigation, desktop sidebar, compact tabbed tools, a scrollable workspace and board-focus mode.
-- Dashboard with locally saved review, puzzle, opening and completed-game activity.
-- 160 composed, legally checked mate positions (48 beginner, 64 intermediate and 48 advanced), plus the original beginner set. Board reflections and color swaps provide additional variations.
-- Mate in two training accepts all verified first moves and responds with a legal defense. A daily challenge, hints, retries, skipping, streaks and puzzle records support regular practice.
-- Training from critical positions in the most recent game review, and 18 opening practice lines.
-- Computer opponents, two-player same-device games, optional clocks with increment, game resumption, and completed game history.
-- Game review with PGN/FEN import, engine lines, accuracy estimates, move classifications, graph, critical moments and phase report.
-- Board colors, accent colors, light/dark appearance, sound volume, legal move markers and default analysis depth.
-- Annotated PGN exports, review search, game history exports, and a JSON export of local data.
-- A fundamentals learning section, position editor, exploration mode, position sharing and printable reports.
+### Game analysis
+- Import PGN games or FEN positions.
+- Explore Stockfish engine lines, move classifications, accuracy estimates, evaluation graphs and critical moments.
+- Review opening, middlegame and endgame performance.
+- Export annotated PGN files and printable reports.
 
-## Notes
+### Play
+- Play against computer opponents of different approximate strengths, or against another player on the same device.
+- Choose Bullet, Blitz, Rapid, Classical or untimed games.
+- Resume unfinished games and review completed games in your library.
 
-- All records are stored in the current browser; clearing browser data can remove them. The JSON data export is a readable backup; there is no automatic import or account synchronization in this release.
-- Computer strength and puzzle difficulty bands, move classifications, accuracy and estimated ratings are approximate, not official ratings. Puzzles taken from a reviewed game use the recorded top engine move; other strong moves may exist.
-- Composed mate puzzles have legal solutions; they are not claimed to be positions taken from actual games. Daily puzzles are selected deterministically from a finite bank.
-- The game clock pauses when leaving the play page or hiding the browser tab; timeout adjudication uses simplified insufficient-material checks.
-- Engine analysis evaluates positions by FEN and may not reflect complete repetition history. Deep analysis of long games can take time.
-- Multiplayer over the internet is planned, not implemented. Same-device play is available.
-- Attribution: Stockfish.js (GPL-3.0), chess.js and Lichess chess-openings (CC0). The pre-existing engine binary and rules bundle are retained unchanged. See the upstream links in the site footer for source and licensing information; applicable notices and corresponding-source obligations should be checked before redistribution.
+### Training
+- Solve legally verified mate puzzles, with mirrored and color-swapped variations.
+- Practice daily challenges, difficulty-based tactics and critical positions from your own reviewed games.
+- Learn and practice chess opening lines.
+- Track your progress and puzzle streaks.
+
+### Workspace
+- A home hub with a daily puzzle, featured opening, quick-play controls and recent activity.
+- A position editor, chess fundamentals, saved-review library and local progress dashboard.
+- Customizable board colors, accent colors, sound and light/dark themes.
+
+## Privacy
+
+Chess analysis runs using Stockfish on the device. Reviews, game history, preferences and training progress are stored in the browser, without requiring an account. Clearing browser data can delete local records, so local data exports are available.
+
+## About engine results
+
+Move classifications, accuracy estimates, puzzle difficulty and computer ratings are approximate rather than official ratings. Deep analysis may take considerable time. The puzzle library contains composed chess positions and the daily challenge rotates through a finite verified collection. Local game clocks pause when leaving the play workspace or hiding the tab; timeout adjudication is simplified. Online multiplayer and cross-device synchronization are not available.
+
+## Credits
+
+Chessalytic uses [Stockfish.js](https://github.com/nmrugg/stockfish.js) (GPL-3.0), [chess.js](https://github.com/jhlywa/chess.js) and the [Lichess chess-openings](https://github.com/lichess-org/chess-openings) dataset (CC0). The existing engine and chess-rules bundles are retained under their upstream licenses.

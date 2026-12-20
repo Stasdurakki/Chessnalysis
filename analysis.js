@@ -629,7 +629,7 @@
     if(page==='analysis'&&next!==page){analysisBoard=lastRender?.[0]||START_FEN;editorSource=analysisBoard;}
     if(page==='play'&&next!=='play'){pauseClock();stopBot();persistPlay();}
     document.body.classList.remove('focus-board');$('board-focus').setAttribute('aria-pressed','false');closeMore();
-    page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
+    page=next;document.body.dataset.page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
     all('.site-tab').forEach(b=>{const active=b.dataset.page===next;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     $('more-toggle').classList.toggle('active',['dashboard','editor','library','learn','settings'].includes(next));
     for(const name of Object.keys(pageInfo))show(name+'-panel',name===next);
@@ -642,7 +642,7 @@
     if(next==='editor'){loadEditor(editorSource);text('board-hint','Tap a square to place the selected piece.');}
     if(next==='training'){if(task){setFlipped(task.kind==='opening'?task.side==='b':task.originalSide==='b');drawTask();if(task.kind==='puzzle'&&task.finished&&task.original.level!=='daily')show('board-next',true);}else{show('training-task',false);renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');text('board-hint','Select a practice mode to begin.');}updatePuzzleInfo();}
     if(next==='play'){if(playState){setFlipped(playState.mode==='bot'&&playState.side==='b');resumeClock();drawPlay();maybeBot();}else{renderBoard(START_FEN,null,null,null);text('sub','Choose an opponent');text('board-hint','Start a new game to play.');}}
-    if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home')updateStats();
+    if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
     if(location.hash!=='#'+next)history.replaceState(null,'','#'+next);if(pageChanged)window.scrollTo?.(0,0);
   }
   all('.site-tab').filter(b=>b.dataset.page).forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
@@ -817,7 +817,7 @@
   const dateKey=()=>{let d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
   function dayIndex(key){let n=2166136261;for(const c of key)n=Math.imul(n^c.charCodeAt(0),16777619);return n>>>0;}
   function updatePuzzleInfo(){const level=$('puzzle-level').value,bank=window.ChessalyticPuzzleBank||[[],[],[]];let message=level==='game'?(gamePuzzles().length?gamePuzzles().length+' critical positions from your most recent review.':'Analyze a game with missed opportunities first.'):level==='daily'?(progress.daily===dateKey()?'Today’s challenge is complete. Replay it for practice.':'A new verified mate puzzle every day.'):level==='hard'?'Find a forced mate in two against every legal defense.':'Find checkmate in one move. Difficulty bands are approximate.';text('puzzle-info',message);$('start-puzzles').disabled=level==='game'&&!gamePuzzles().length;updateStats();}
-  function randomPuzzle(){const level=$('puzzle-level').value,bank=window.ChessalyticPuzzleBank||[[],[],[]];let pool=level==='game'?gamePuzzles():level==='easy'?[...builtInPuzzles(),...bank[0]]:level==='hard'?bank[2]:level==='daily'?[...bank[1],...bank[2]]:bank[1];if(!pool.length)return null;const daily=level==='daily',n=dayIndex(dateKey());let p=pool[daily?n%pool.length:Math.floor(Math.random()*pool.length)];const mirror=daily?!!(n&256):Math.random()<.5,swap=daily?!!(n&512):Math.random()<.5;if(level==='game')return {...p,answers:[p.expected],level};const square=s=>(mirror?'hgfedcba'['abcdefgh'.indexOf(s[0])]:s[0])+(swap?9-Number(s[1]):s[1]);const transform=u=>square(u.slice(0,2))+square(u.slice(2,4))+u.slice(4);let f=p.fen.split(' '),rows=f[0].split('/').map(r=>r.replace(/[1-8]/g,n=>'.'.repeat(+n)));if(mirror)rows=rows.map(r=>[...r].reverse().join(''));if(swap){rows.reverse();rows=rows.map(r=>r.replace(/[a-zA-Z]/g,c=>c===c.toUpperCase()?c.toLowerCase():c.toUpperCase()));f[1]=f[1]==='w'?'b':'w';}f[0]=rows.map(r=>r.replace(/\.+/g,x=>x.length)).join('/');const txBranches=b=>Object.fromEntries(Object.entries(b).map(([r,ans])=>[transform(r),ans.map(transform)]));let roots=p.roots?Object.fromEntries(Object.entries(p.roots).map(([r,ans])=>[transform(r),txBranches(ans)])):p.branches?{[transform(p.answers[0])]:txBranches(p.branches)}:null;let answers=p.answers.map(transform);return {...p,fen:f.join(' '),answers,expected:answers[0],roots,level};}
+  function randomPuzzle(level=$('puzzle-level').value){const bank=window.ChessalyticPuzzleBank||[[],[],[]];let pool=level==='game'?gamePuzzles():level==='easy'?[...builtInPuzzles(),...bank[0]]:level==='hard'?bank[2]:level==='daily'?[...bank[1],...bank[2]]:bank[1];if(!pool.length)return null;const daily=level==='daily',n=dayIndex(dateKey());let p=pool[daily?n%pool.length:Math.floor(Math.random()*pool.length)];const mirror=daily?!!(n&256):Math.random()<.5,swap=daily?!!(n&512):Math.random()<.5;if(level==='game')return {...p,answers:[p.expected],level};const square=s=>(mirror?'hgfedcba'['abcdefgh'.indexOf(s[0])]:s[0])+(swap?9-Number(s[1]):s[1]);const transform=u=>square(u.slice(0,2))+square(u.slice(2,4))+u.slice(4);let f=p.fen.split(' '),rows=f[0].split('/').map(r=>r.replace(/[1-8]/g,n=>'.'.repeat(+n)));if(mirror)rows=rows.map(r=>[...r].reverse().join(''));if(swap){rows.reverse();rows=rows.map(r=>r.replace(/[a-zA-Z]/g,c=>c===c.toUpperCase()?c.toLowerCase():c.toUpperCase()));f[1]=f[1]==='w'?'b':'w';}f[0]=rows.map(r=>r.replace(/\.+/g,x=>x.length)).join('/');const txBranches=b=>Object.fromEntries(Object.entries(b).map(([r,ans])=>[transform(r),ans.map(transform)]));let roots=p.roots?Object.fromEntries(Object.entries(p.roots).map(([r,ans])=>[transform(r),txBranches(ans)])):p.branches?{[transform(p.answers[0])]:txBranches(p.branches)}:null;let answers=p.answers.map(transform);return {...p,fen:f.join(' '),answers,expected:answers[0],roots,level};}
   function startPuzzles(){if(task?.kind==='puzzle'&&!task.finished)recordPuzzle(false);puzzles=[];puzzleIndex=0;solvedPuzzles=0;loadPuzzle();}
   function loadPuzzle(retry=false){clearBoardFeedback();let p=retry?task?.original:randomPuzzle();if(!p){notify('No puzzles available for that mode.');return;}if(!retry&&p.level!=='daily'){for(let i=0;i<15&&puzzles.some(x=>x.fen===p.fen);i++)p=randomPuzzle();puzzles.push(p);if(puzzles.length>150)puzzles.shift();}task={kind:'puzzle',game:new Chess(p.fen),fen:p.fen,expected:p.expected,answers:p.answers||[p.expected],roots:p.roots,original:p,originalSide:p.fen.split(' ')[1],finished:false,assisted:false,errors:0,recorded:false};selectedSquare=null;setFlipped(task.originalSide==='b');show('training-task',true);show('next-task',false);show('skip-task',p.level!=='daily');text('task-title',p.level==='daily'?'Daily · '+p.label:p.label);text('task-progress',p.level==='daily'?dateKey():'Puzzle '+(puzzleIndex+1));text('task-instruction',sideName(task.game.turn())+' to move · '+p.label);text('task-feedback','Select a piece and make your move.');drawTask();selectTools('Practice');}
   function recordPuzzle(solved){if(!task||task.recorded)return;task.recorded=true;if(task.original.level==='daily'&&progress.daily===dateKey())return;progress.attempts++;if(solved){if(task.assisted||task.errors){progress.assisted++;progress.streak=0;}else{progress.solved++;progress.streak++;progress.best=Math.max(progress.best,progress.streak);}if(task.original.level==='daily')progress.daily=dateKey();activity('Puzzle solved · '+task.original.label);}else{progress.streak=0;saveProgress();}}
@@ -901,7 +901,67 @@
     ['Reviewing your games','Start with the critical moments. Ask what threats you missed, compare your move with the engine line, and try solving positions again without hints.']
   ];
   $('lesson-list').innerHTML=lessons.map(([title,body])=>'<details><summary>'+esc(title)+'</summary><p>'+esc(body)+'</p></details>').join('');
-  const mini=new Chess('r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 1');$('hero-board').innerHTML=mini.board().flat().map((p,i)=>'<div class="mini-sq'+((Math.floor(i/8)+i%8)%2?' dark':'')+'">'+(p?'<svg class="pc '+p.color+'" viewBox="0 0 100 100"><use href="#pc-'+p.type+'"/></svg>':'')+'</div>').join('');
+  /* Home hub uses the same chess rules, puzzle selector and storage as the workspaces. */
+  function hubDiagram(id,game,flip=false,last=null){
+    const board=game.board(),html=[];
+    for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+      const rr=flip?7-r:r,cc=flip?7-c:c,square=FILES[cc]+(8-rr),piece=board[rr][cc];
+      const cls='mini-sq'+((rr+cc)%2?' dark':'')+(last&&(last.from===square||last.to===square)?' hl':'');
+      html.push('<div class="'+cls+'">'+(c===0?'<span class="mini-coordinate">'+(8-rr)+'</span>':'')+(piece?'<svg aria-hidden="true" class="pc '+piece.color+'" viewBox="0 0 100 100"><use href="#pc-'+piece.type+'"/></svg>':'')+'</div>');
+    }
+    $(id).innerHTML=html.join('');
+  }
+  function hubOpeningIndex(){return dayIndex('opening:'+dateKey())%openingLines.length;}
+  function renderHomeHub(){
+    const today=new Date(),done=progress.daily===dateKey(),daily=randomPuzzle('daily');
+    text('hub-date',today.toLocaleDateString(undefined,{month:'short',day:'numeric',weekday:'short'}));
+    if(daily){
+      const g=new Chess(daily.fen);hubDiagram('hub-puzzle-board',g,g.turn()==='b');
+      $('hub-puzzle-board').setAttribute('aria-label',daily.label+' chess position, '+sideName(g.turn())+' to move');
+      text('hub-puzzle-title',daily.label);text('hub-puzzle-turn',sideName(g.turn())+' to move · '+(done?'Challenge completed':'Find the winning move'));
+      text('hub-daily-status',done?'✓ Completed':'Today');
+      document.querySelector('.hub-daily').dataset.done=String(done);
+      $('hub-daily-start').innerHTML=done?'Replay puzzle <span aria-hidden="true">→</span>':'Solve puzzle <span aria-hidden="true">→</span>';
+      $('hub-daily-start').disabled=false;
+    }else{$('hub-daily-start').disabled=true;text('hub-puzzle-title','No puzzle available');}
+    const opening=openingLines[hubOpeningIndex()],og=new Chess();
+    const line=opening[1].split(' ');let last=null;for(const san of line.slice(0,Math.min(8,line.length)))last=og.move(san);
+    hubDiagram('hub-opening-board',og,false,last);
+    $('hub-opening-board').setAttribute('aria-label',opening[0]+' after '+og.history().length+' half-moves');
+    text('hub-opening-title',opening[0]);text('hub-opening-moves',line.slice(0,6).map((m,i)=>(i%2===0?(Math.floor(i/2)+1)+'. ':'')+m).join(' '));
+    const level=$('bot-level').value;
+    text('hub-bot-label','Computer · '+(level==='3200'?'Maximum strength':level+' approximate rating'));
+    const active=!!playState&&!playState.over;show('hub-resume',active);
+    if(active)text('hub-resume-info',(playState.mode==='bot'?'Computer · '+playState.level:'Local game')+' · '+playState.game.history().length+' half-moves · '+sideName(playState.game.turn())+' to move');
+    text('hub-streak',progress.streak);
+    const activity=Array.isArray(progress.activity)?progress.activity:[],days=[];
+    for(let i=6;i>=0;i--){const d=new Date(today);d.setDate(d.getDate()-i);const count=activity.filter(x=>new Date(x.date).toDateString()===d.toDateString()).length;days.push({d,count});}
+    const total=days.reduce((a,v)=>a+v.count,0),max=Math.max(1,...days.map(v=>v.count));
+    text('hub-week-total',total+' recorded'+(total===30?' (latest 30)':''));
+    $('hub-week').innerHTML=days.map(({d,count},i)=>'<div class="hub-day'+(i===6?' today':'')+'" title="'+esc(d.toLocaleDateString())+' · '+count+' activities" aria-label="'+esc(d.toLocaleDateString())+': '+count+' completed"><div class="hub-day-track"><i style="height:'+Math.round(count/max*100)+'%"></i></div><span>'+esc(d.toLocaleDateString(undefined,{weekday:'short'}))+'</span></div>').join('');
+    const recent=[...getSaved().map(x=>({kind:'review',id:x.id,title:x.name,detail:x.type==='pgn'?'Saved game review':'Saved position',date:x.date})),...playHistory().map(x=>({kind:'game',id:x.id,title:x.label,detail:x.result,date:x.date}))].sort((a,b)=>b.date-a.date).slice(0,4);
+    $('hub-recent-list').innerHTML=recent.map(x=>'<button class="hub-recent-row" data-hub-kind="'+x.kind+'" data-hub-id="'+esc(x.id)+'"><span class="hub-row-icon" aria-hidden="true">'+(x.kind==='review'?'↗':'♟')+'</span><span><strong>'+esc(x.title)+'</strong><small>'+esc(x.detail)+' · '+esc(new Date(x.date).toLocaleDateString())+'</small></span><span aria-hidden="true">›</span></button>').join('');
+    show('hub-recent-empty',!recent.length);
+  }
+  function hubImport(example=false){switchPage('analysis');if(page!=='analysis')return;setImportOpen(true);selectTools('Import');if(example){$('example').click();showMsg('Example game loaded. Select Analyze game.',true);}else setTimeout(()=>els.input.focus?.(),80);}
+  listen('home-analyze','click',()=>hubImport());listen('hub-first-review','click',()=>hubImport());listen('home-example','click',()=>hubImport(true));
+  listen('hub-daily-start','click',()=>{switchPage('training');if(page!=='training')return;const daily=randomPuzzle('daily');if(task?.kind==='puzzle'&&!task.finished&&task.original.level==='daily'&&task.original.fen===daily?.fen){selectTools('Practice');return;}if(task?.kind==='puzzle'&&!task.finished)recordPuzzle(false);setTrainingMode('puzzle');$('puzzle-level').value='daily';updatePuzzleInfo();startPuzzles();});
+  function hubOpening(start){switchPage('training');if(page!=='training')return;if(task?.kind==='puzzle'&&!task.finished)recordPuzzle(false);setTrainingMode('opening');$('opening-select').value=String(hubOpeningIndex());if(start)startOpening();else selectTools('Setup');}
+  listen('hub-opening-start','click',()=>hubOpening(true));listen('hub-openings-all','click',()=>hubOpening(false));
+  listen('hub-resume','click',()=>{switchPage('play');if(page==='play')selectTools('Game');});
+  all('[data-quick-time]').forEach(b=>b.addEventListener('click',()=>{
+    const active=!!playState&&!playState.over;
+    switchPage('play');if(page!=='play')return;
+    $('play-mode').value='bot';show('bot-settings',true);$('play-time').value=b.dataset.quickTime;
+    if(active){selectTools('Setup');notify('Game in progress. Select New game to replace it.');}
+    else $('play-start').click();
+  }));
+  listen('hub-recent-list','click',e=>{const b=e.target.closest('[data-hub-kind]');if(!b)return;
+    switchPage('library');if(page!=='library')return;
+    $('library-search').value='';renderLibrary();
+    const selector=b.dataset.hubKind==='review'?'[data-open]':'[data-game]';
+    const target=all(selector).find(x=>(b.dataset.hubKind==='review'?x.dataset.open:x.dataset.game)===b.dataset.hubId);if(target)target.click();
+  });
   applyPrefs();els.depth.value=String(prefs.depth);updateStats();restorePlay();
   /* Replace initial render with the complete workspace. */
   buildPalette();
