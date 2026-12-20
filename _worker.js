@@ -50,7 +50,6 @@ const {Chess}=window.ChessLib;
 
 const API='/api/online';
 const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const CONTROLS=new Set(['0+0','1+0','3+2','5+0','5+3','10+0','15+10','30+0']);
 const DAY=86400000;
 const SCHEMA=`CREATE TABLE IF NOT EXISTS chessalytic_rooms (
  code TEXT PRIMARY KEY, host_hash TEXT NOT NULL, guest_hash TEXT,
@@ -111,23 +110,6 @@ async function settleClock(db,r,now){
  await cas(db,r,finishFields(r,draw?'1/2-1/2':winner==='w'?'1-0':'0-1',draw?'Draw on time · insufficient material':side(winner)+' wins on time',now,{[col]:0}));
  return await readRoom(db,r.code);
 }
-async function create(db,b,h,owner=null){
- if(!CONTROLS.has(b.control)||!['w','b','random'].includes(b.side))return error('Choose a valid time control and color.');
- const code=hostCode(h),now=Date.now();
- let row=await readRoom(db,code);
- if(row&&row.host_hash===h&&row.expires_at>now)return reply(row,h);
- if(row&&(row.expires_at>now||row.host_hash.startsWith('acct:')))return error('Room code collision. Try creating a new room.',409);
- await db.prepare("DELETE FROM chessalytic_rooms WHERE code IN (SELECT code FROM chessalytic_rooms WHERE expires_at <= ? AND host_hash NOT LIKE 'acct:%' LIMIT 50)").bind(now).run();
- if(row&&row.expires_at<=now)await db.prepare('DELETE FROM chessalytic_rooms WHERE code = ? AND expires_at <= ?').bind(code,now).run();
- const [mins,inc]=b.control.split('+').map(Number),ms=mins?mins*60000:null,hostSide=b.side==='random'?(crypto.getRandomValues(new Uint8Array(1))[0]&1?'w':'b'):b.side;
- const insert=db.prepare('INSERT OR IGNORE INTO chessalytic_rooms (code,host_hash,host_side,control,status,white_ms,black_ms,increment_ms,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(code,h,hostSide,b.control,'waiting',ms,ms,inc*1000,now,now+DAY);
- if(owner){
-  // Insert both records together; an ordinary room can never be converted to a sandbox.
-  await db.batch([insert,db.prepare('INSERT OR IGNORE INTO ca_sandbox_rooms(code,owner_id,start_fen) SELECT code,?,? FROM chessalytic_rooms WHERE code=? AND host_hash=? AND created_at=? AND status=\'waiting\' AND changes()=1').bind(owner.id,new Chess().fen(),code,h,now)]);
- }else await insert.run();
- row=await readRoom(db,code);
- return row?.host_hash===h?reply(row,h):error('Room could not be created. Try again.',409);
-}
 async function queryRoom(db,b,h){
  const code=String(b.code||'').toUpperCase();if(!validCode(code))return error('Enter a valid 10-character room code.');
  for(let attempt=0;attempt<4;attempt++){
@@ -136,15 +118,12 @@ async function queryRoom(db,b,h){
   let c=colorOf(r,h);
   if(b.action==='join'){
    if(c)return reply(await settleClock(db,r,now),h);
-   if(r.status!=='waiting'||r.guest_hash)return error('This room is full or no longer available.',409);
-   if(r.sandbox_code&&b.sandboxConsent!==true)return error('This is an unrated sandbox. The host can change positions, clocks and cosmetic Elo. Join only if you agree.',409,{sandboxConsentRequired:true});
-   const fields=updateFields(r,{guest_hash:h,status:'active',turn_since:r.white_ms==null||r.paused?null:now},now);
-   if(await cas(db,r,fields))return reply(await readRoom(db,code),h);
-   continue;
+   return error('Private invitations have been retired.',410);
   }
   if(!c)return error('This room requires your original player session.',403);
   const settled=await settleClock(db,r,now);if(!settled)return error('Room expired.',410);r=settled;
   if(b.action==='state')return reply(r,h);
+  if(r.sandbox_code&&r.last_action==='Rated game conceded · awaiting opponent consent')return error('Awaiting Fun mode consent.',409,{room:view(r,h)});
   if(b.action==='cancel'){
    if(r.status==='cancelled')return reply(r,h);
    if(r.status!=='waiting'||r.host_hash!==h)return error('Only the host can cancel a waiting room.',409,{room:view(r,h)});
@@ -194,7 +173,7 @@ async function sandboxAction(db,b,h,owner){
  if(!validCode(code))return error('Invalid sandbox code.');
  const now=Date.now();
  let r=await readRoom(db,code);
- if(!r||r.expires_at<=now||!r.sandbox_code||r.sandbox_owner_id!==owner.id||r.host_hash!==h)return error('Owner sandbox access required.',403);
+ if(!r||r.expires_at<=now||!r.sandbox_code||r.sandbox_owner_id!==owner.id||!(r.host_hash.startsWith('acct:')?h==='acct:'+owner.id&&!!colorOf(r,h):r.host_hash===h))return error('Owner sandbox access required.',403);
  r=await settleClock(db,r,now);
  if(!['active','waiting'].includes(r.status))return error('Create a new sandbox to continue.',409,{room:view(r,h)});
  if(b.version!==r.version)return error('Sandbox changed. Refresh and try again.',409,{room:view(r,h)});
@@ -220,6 +199,13 @@ async function sandboxAction(db,b,h,owner){
  }else if(b.action==='sandbox_pause'){
   if(white==null)return error('This game is untimed.');
   paused=paused?0:1;label=paused?'Host paused the clocks':'Host resumed the clocks';
+  }else if(b.action==='sandbox_undo'){
+  if(!moves)return error('There is no move to undo.');
+  const list=moves.split(' ');list.pop();moves=list.join(' ');
+  const game=replay({...r,moves});turn=game.turn();draw=null;rev++;label='Host took back the last move';
+ }else if(b.action==='sandbox_swap_clocks'){
+  if(white==null)return error('This game is untimed.');
+  [white,black]=[black,white];label='Host swapped both clocks';
  }else if(b.action==='sandbox_reset_clocks'){
   if(white==null)return error('This game is untimed.');
   white=black=Number(r.control.split('+')[0])*60000;label='Host reset both clocks';
@@ -248,7 +234,7 @@ export default {
   try{
    if(typeof b.action==='string'&&b.action.startsWith('account_')){
     if(origin!==url.origin)return error('Same-origin request required.',403);
-    if(b.action==='account_me'){await schema(env.CHESS_DB);await settleAccountRanked(env.CHESS_DB,request,{readRoom,settleClock,view,queryRoom});}
+    if(b.action==='account_me'){await schema(env.CHESS_DB);await settleAccountRanked(env.CHESS_DB,request,{readRoom,settleClock,view,queryRoom,sandboxAction});}
     return await accountAction(env.CHESS_DB,request,b,env.AUTH_PEPPER);
    }
    if(b.action==='site_status'){
@@ -260,7 +246,7 @@ export default {
    await schema(env.CHESS_DB);
    if(b.ranked===true||typeof b.action==='string'&&b.action.startsWith('rank_')){
     if(origin!==url.origin)return error('Same-origin request required.',403);
-    return await matchAction(env.CHESS_DB,request,b,{readRoom,settleClock,view,queryRoom});
+    return await matchAction(env.CHESS_DB,request,b,{readRoom,settleClock,view,queryRoom,sandboxAction});
    }
    if(b.action==='health')return json({ok:true,service:'Chessalytic Online',version:1});
    if(!validToken(b.token))return error('Invalid player session.',401);
@@ -273,7 +259,17 @@ export default {
     owner=await unlockedOwner(env.CHESS_DB,request);
     if(!owner)return error('Unlock owner tools first.',403,{locked:true});
    }
-   const response=funAction?await sandboxAction(env.CHESS_DB,b,h,owner):b.action==='create'?await create(env.CHESS_DB,b,h,owner):await queryRoom(env.CHESS_DB,b,h);
+   // Existing invite games can finish, but no new invite rooms or seats are created.
+   if(b.action==='create'){
+    const existing=await readRoom(env.CHESS_DB,hostCode(h));
+    if(!existing||existing.host_hash!==h||existing.expires_at<=Date.now())return error('Private rooms have been retired. Use online matchmaking.',410);
+    return json({ok:true,room:{...view(existing,h),players:await roomIdentities(env.CHESS_DB,existing.code)}});
+   }
+   if(b.action==='join'){
+    const existing=validCode(String(b.code||'').toUpperCase())?await readRoom(env.CHESS_DB,String(b.code).toUpperCase()):null;
+    if(!existing||!colorOf(existing,h)||existing.expires_at<=Date.now())return error('Private room invitations have been retired. Use online matchmaking.',410);
+   }
+   const response=funAction?await sandboxAction(env.CHESS_DB,b,h,owner):await queryRoom(env.CHESS_DB,b,h);
    const payload=await response.json();
    if(payload.room?.side){
     // Only a successfully authenticated room participant can associate their signed-in identity.

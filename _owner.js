@@ -27,7 +27,7 @@ export async function accountSuspension(db,id,now=Date.now()){
 }
 export async function rankRestriction(db,id,now){
  const row=await db.prepare(`SELECT ranked_open,EXISTS(SELECT 1 FROM ca_ranked_suspensions WHERE account_id=? AND (until_at=0 OR until_at>?)) AS suspended FROM ca_site_control WHERE id=1`).bind(id,now).first();
- return row?.suspended?'Ranked matchmaking is suspended for this account. Private games, analysis and training remain available.':!row?.ranked_open?'Ranked matchmaking is temporarily paused. Private games are still available.':null;
+ return row?.suspended?'Ranked matchmaking is suspended for this account. Local games, analysis and training remain available.':!row?.ranked_open?'Ranked matchmaking is temporarily paused. Local games are still available.':null;
 }
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error=(message,status=400)=>json({ok:false,error:message},status);

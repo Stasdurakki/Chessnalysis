@@ -627,7 +627,7 @@
     analysis:['Game analysis','Review your games, find the turning points, and explore better moves.','Analysis board'],
     editor:['Position editor','Create a custom chess position and send it to the engine.','Position setup'],
     play:['Play chess','Challenge a computer or a friend on the same device.','Game board'],
-    online:['Online play','Find a ranked opponent or invite a friend.','Online chessboard'],
+    online:['Online play','Find a ranked opponent.','Online chessboard'],
     training:['Training','Practice critical moves from your games or memorize opening lines.','Training board'],
     library:['Your library','Open your saved analyses without running the engine again.',''],
     account:['Your account','Create a profile and track your online Elo ratings.',''],
@@ -1103,7 +1103,7 @@
     text('hub-opening-title',opening[0]);text('hub-opening-moves',line.slice(0,6).map((m,i)=>(i%2===0?(Math.floor(i/2)+1)+'. ':'')+m).join(' '));
     const level=$('bot-level').value;
     text('hub-bot-label','Computer · '+(level==='3200'?'Maximum strength':level+' approximate rating'));
-    const active=!!playState&&!playState.over;show('hub-resume',active);text('hub-online-title',onlineCred?'Resume online game':'Play online');text('hub-online-sub',onlineCred?'Reconnect to your saved player session.':'Ranked matchmaking or private rooms.');
+    const active=!!playState&&!playState.over;show('hub-resume',active);text('hub-online-title',onlineCred?'Resume online game':'Play online');text('hub-online-sub',onlineCred?'Reconnect to your saved player session.':'Find a rated opponent.');
     if(active)text('hub-resume-info',(playState.mode==='bot'?'Computer · '+playState.level:'Local game')+' · '+playState.game.history().length+' half-moves · '+sideName(playState.game.turn())+' to move');
     text('hub-streak',progress.streak);
     const activity=Array.isArray(progress.activity)?progress.activity:[],days=[];
@@ -1134,7 +1134,7 @@
     const selector=b.dataset.hubKind==='review'?'[data-open]':'[data-game]';
     const target=all(selector).find(x=>(b.dataset.hubKind==='review'?x.dataset.open:x.dataset.game)===b.dataset.hubId);if(target)target.click();
   });
-  /* Online play: server-authoritative private rooms, separate from rated accounts. */
+  /* Online matchmaking and server-authoritative game state. */
   const onlineKey='chessalytic.online-session.v1';
   const onlineCodeRE=/^[A-HJ-NP-Z2-9]{10}$/;
   let onlineCred=safeRead(onlineKey,null),onlineState=null,onlineGame=null,onlineBusy=false,onlineConnected=false,onlineExpired=false,onlineTimer=null,onlinePollBusy=false,onlineEpoch=0,onlineReceivedAt=0,onlinePollDelay=1600;
@@ -1160,13 +1160,13 @@
   function renderIdentity(el,identity,fallback='Guest',suffix=''){
     const owner=identity?.role==='owner'&&identity.playerId===777,flair=identity?.flair||{};
     const color=flairColors.includes(flair.color)?flair.color:'lavender',piece=Object.hasOwn(flairPieces,flair.piece)?flair.piece:'knight',effect=['solid','gradient','glow'].includes(flair.effect)?flair.effect:'gradient';
-    const name=identity?.username||fallback,signature=JSON.stringify([name,owner,color,piece,effect,suffix,identity?.playerId]);
+    const name=identity?.username||fallback,signature=JSON.stringify([name,owner,color,piece,effect,suffix,identity?.playerId,identity?.ownerDisplayElo]);
     if(el.firstElementChild?.dataset.identitySignature===signature)return;
     const row=document.createElement('span');row.className='player-identity'+(owner?' owner-mark':'');row.dataset.identitySignature=signature;
     if(owner){row.dataset.color=color;row.dataset.effect=effect;}
     if(identity?.playerId)row.title=name+' · Player #'+identity.playerId+(owner?' · Site owner':'');
     const label=document.createElement('span');label.className='player-name';label.textContent=name;row.append(label);
-    if(owner){const badge=document.createElement('span');badge.className='player-flair';badge.textContent=flairPieces[piece];badge.title='Chessalytic owner';badge.setAttribute('role','img');badge.setAttribute('aria-label','Chessalytic owner');row.append(badge);}
+    if(owner){const badge=document.createElement('span');badge.className='player-flair';badge.textContent=flairPieces[piece];badge.title='Chessalytic owner';badge.setAttribute('role','img');badge.setAttribute('aria-label','Chessalytic owner');row.append(badge);if(Number.isInteger(identity.ownerDisplayElo)){const elo=document.createElement('small');elo.className='owner-elo-mark';elo.textContent=identity.ownerDisplayElo+' Owner Elo';elo.title='Custom Owner Elo · not a competitive rating';row.append(elo);}}
     el.replaceChildren(row);if(suffix)el.append(document.createTextNode(suffix));
   }
   let ownerUnlocked=false,ownerBusy=false,ownerEpoch=0,ownerCursor=0,ownerNextCursor=null,ownerTimer=null,ownerTab='overview',ownerSelected=null,ownerSite=null,siteState=null;
@@ -1179,7 +1179,7 @@
   }
   function siteRender(status){
     if(!status)return;siteState=status;
-    const n=status.announcement,message=n?.message||(!status.rankedOpen?'Ranked matchmaking is temporarily paused. Private games remain available.':'');
+    const n=status.announcement,message=n?.message||(!status.rankedOpen?'Ranked matchmaking is temporarily paused. Local games remain available.':'');
     show('site-announcement',!!message);text('site-announcement-message',message);$('site-announcement').dataset.tone=n?.tone||'warning';
     if(page==='online')rankRender();
   }
@@ -1351,7 +1351,7 @@
     $('account-shortcut').classList.toggle('signed-in',!!accountData);
     show('header-identity',!!accountData);show('account-shortcut',!accountData);
     if(accountData){renderIdentity($('header-identity'),accountData,'Account');$('header-identity').title='Your account · #'+accountData.playerId;}
-    ownerFab();
+    ownerFab();if(page==='online')onlineFunRender();
     if(!isOwner()&&page==='owner')switchPage('home');
     $('account-shortcut').title=accountData?'Account · '+accountData.username:'Your chess account';
     if(accountNewKey)text('account-recovery-key',accountNewKey.match(/.{1,8}/g).join('-'));else text('account-recovery-key','');
@@ -1382,7 +1382,7 @@
     accountBusy=false;accountLoaded=true;
     if(res.ok){
       accountData=res.account||null;suspensionRender(accountData?.suspension);if(typeof res.passwordEnabled==='boolean')accountPasswords=res.passwordEnabled;if(res.site)siteRender(res.site);
-      if(res.key)accountNewKey=res.key;if(!accountData){accountNewKey=null;accountSecurityOpen=false;}
+      if(res.key)accountNewKey=res.key;if(!accountData){accountNewKey=null;accountSecurityOpen=false;funAuthUntil=0;funAuthChecked='';}
       if(action==='account_password_set')accountSecurityOpen=false;accountNotice('');
     }else{if(action==='account_me'){accountData=null;if(res.status===401)suspensionRender(null);ownerFab();}accountNotice(res.error||'Could not connect to your account. Try again.','error');}
     clearAccountSecrets();accountRender();
@@ -1415,7 +1415,6 @@
   function rankRender(){
     show('ranked-loading',!rankLoaded);show('ranked-signin',rankLoaded&&!rankAccount&&!rankQueue);
     show('ranked-ready',rankLoaded&&!!rankAccount&&!rankQueue);show('ranked-searching',!!rankQueue);
-    show('online-private-setup',!rankQueue);
     $('ranked-find').disabled=rankBusy||!!suspensionState||siteState?.rankedOpen===false;$('ranked-cancel').disabled=rankBusy;$('ranked-control').disabled=rankBusy;
     if(rankAccount)renderIdentity($('ranked-account-name'),rankAccount,'Player');
     const r=rankAccount?.ratings?.find(x=>x.category===rankCategory($('ranked-control').value));text('ranked-rating',r?r.rating:'—');
@@ -1449,15 +1448,21 @@
   function onlineRemain(c){const s=onlineState;if(!s)return null;const base=c==='w'?s.whiteMs:s.blackMs;if(base==null)return null;const since=s.status==='active'&&s.turn===c&&s.turnSince!=null?Math.max(0,s.serverNow-s.turnSince)+Math.max(0,performance.now()-onlineReceivedAt):0;return Math.max(0,base-since);}
   function onlineClocks(){
     if(page!=='online')return;const s=onlineState,visible=!!s&&['active','ended'].includes(s.status),timed=visible&&s.whiteMs!=null;show('clock-top',visible);show('clock-bottom',visible);if(!visible)return;
-    for(const [id,c]of [['clock-top',flipped?'w':'b'],['clock-bottom',flipped?'b':'w']]){const value=onlineRemain(c);renderIdentity($(id+'-name'),s.players?.[c],sideName(c)+(c===s.side?' · You':s.ranked?' · Opponent':' · Friend'),(s.players?.[c]&&c===s.side?' · You':'')+(s.sandbox&&c===(s.isHost?s.side:(s.side==='w'?'b':'w'))?' · '+s.funRating+' Fun Elo':''));text(id+'-time',timed?clockText(value):'—');$(id).classList.toggle('active',s.status==='active'&&s.turn===c);$(id).classList.toggle('low',timed&&value<20000);}
+    for(const [id,c]of [['clock-top',flipped?'w':'b'],['clock-bottom',flipped?'b':'w']]){const value=onlineRemain(c);renderIdentity($(id+'-name'),s.players?.[c],sideName(c)+(c===s.side?' · You':s.ranked?' · Opponent':' · Friend'),(s.players?.[c]&&c===s.side?' · You':''));text(id+'-time',timed?clockText(value):'—');$(id).classList.toggle('active',s.status==='active'&&!s.paused&&s.turn===c);$(id).classList.toggle('low',timed&&value<20000);}
   }
-  function onlinePlayableGame(){return page==='online'&&onlineConnected&&!onlineBusy&&!onlineExpired&&onlineState?.status==='active'&&onlineState.turn===onlineState.side&&(onlineRemain(onlineState.side)==null||onlineRemain(onlineState.side)>0)?onlineGame:null;}
-  function onlineResultPGN(){if(!onlineGame)return '';const g=new Chess(onlineState.startFen||undefined);for(const u of onlineState.moves)moveUci(g,u);g.setHeader('Event',onlineState.sandbox?'Chessalytic sandbox (unrated)':'Chessalytic online game');g.setHeader('White',onlineState.players?.w?.username||'White');g.setHeader('Black',onlineState.players?.b?.username||'Black');g.setHeader('Result',onlineState.outcome||'*');return g.pgn();}
+  function onlinePlayableGame(){return page==='online'&&onlineConnected&&!onlineBusy&&!onlineExpired&&onlineState?.status==='active'&&onlineState.funState!=='pending'&&onlineState.turn===onlineState.side&&(onlineRemain(onlineState.side)==null||onlineRemain(onlineState.side)>0)?onlineGame:null;}
+  function onlineResultPGN(original=false){
+    if(!onlineGame)return '';const s=onlineState;original=original||s.funState==='declined';const g=new Chess(original?START_FEN:s.startFen||undefined);
+    for(const u of original?s.ratedMoves:s.moves)moveUci(g,u);
+    g.setHeader('Event',original?'Chessalytic rated game':s.sandbox?'Chessalytic Fun continuation (unrated)':'Chessalytic online game');g.setHeader('White',s.players?.w?.username||'White');g.setHeader('Black',s.players?.b?.username||'Black');g.setHeader('Result',(original?s.ratedOutcome:s.outcome)||'*');return g.pgn();
+  }
   function recordOnlineResult(){
-    const s=onlineState;if(s?.status!=='ended'||!onlineGame)return;
-    const id='online-'+s.code,list=playHistory();if(list.some(x=>x.id===id)||recordedOnline.has(id))return;recordedOnline.add(id);
-    list.unshift({id,date:Date.now(),label:(s.ranked?'Ranked · ':s.sandbox?'Sandbox · ':'Online · ')+s.control,result:s.result,outcome:s.outcome,pgn:onlineResultPGN()});
-    safeWrite(historyKey,list.slice(0,50));progress.games++;activity('Online game · '+s.result);
+    const s=onlineState;if(!s||!onlineGame)return;
+    const list=playHistory();let changed=false;
+    function save(id,label,result,outcome,pgn){if(list.some(x=>x.id===id)||recordedOnline.has(id))return;recordedOnline.add(id);changed=true;list.unshift({id,date:Date.now(),label,result,outcome,pgn});progress.games++;activity('Online game · '+result);}
+    if(s.funState&&s.ratedOutcome&&s.ratingDelta!=null)save('online-'+s.code,'Ranked · '+s.control,'Owner conceded ranked game',s.ratedOutcome,onlineResultPGN(true));
+    if(s.status==='ended'&&(!s.funState||s.funState==='accepted'))save('online-'+s.code+(s.funState?'-fun':''),(s.funState?'Fun · ':s.ranked?'Ranked · ':s.sandbox?'Sandbox · ':'Online · ')+s.control,s.result,s.outcome,onlineResultPGN());
+    if(changed)safeWrite(historyKey,list.slice(0,50));
   }
   function onlineApply(room){
     if(!room||!onlineCodeRE.test(room.code)||!['w','b'].includes(room.side)||!Array.isArray(room.moves)||!Number.isInteger(room.version))return false;
@@ -1469,52 +1474,54 @@
     if(newRoom&&page==='online')setFlipped(room.side==='b');
     if(moved&&!newRoom&&page==='online'&&room.moves.length>prior.moves.length){const last=onlineGame.history({verbose:true}).at(-1);sound(onlineGame.isCheck()?'check':last?.captured?'capture':'move');}
     recordOnlineResult();
-    if(page==='owner'&&ownerTab==='fun')ownerFunRender();
+    
     if(page==='online'){onlineRender(moved||newRoom);if(room.status==='active'&&prior?.status!=='active')selectTools('Game');}
     return true;
   }
   function onlineRender(forceBoard=false){
-    const cred=onlineCred,s=onlineState,hasRoom=!!cred,active=s?.status==='active',done=s?.status==='ended',waiting=s?.status==='waiting',cancelled=s?.status==='cancelled';
-    if(!hasRoom){show('sandbox-room-notice',false);show('sandbox-game-notice',false);}
-    show('online-setup',!hasRoom);show('online-room',hasRoom);rankRender();show('online-game',!!(active||done));$('online-create').disabled=onlineBusy;$('online-join').disabled=onlineBusy;
+    const cred=onlineCred,s=onlineState,hasRoom=!!cred,active=s?.status==='active',done=s?.status==='ended',waiting=s?.status==='waiting',cancelled=s?.status==='cancelled',pending=active&&s.funState==='pending';
+    show('online-setup',!hasRoom);show('online-room',hasRoom);rankRender();show('online-game',!!(active||done));
     if(hasRoom){
       show('online-player-summary',!!s);
-      if(s){renderIdentity($('online-white-name'),s.players?.w,s.side==='w'?'You':'Guest',s.players?.w&&s.side==='w'?' · You':'');renderIdentity($('online-black-name'),s.players?.b,s.side==='b'?'You':waiting?'Waiting':'Guest',s.players?.b&&s.side==='b'?' · You':'');}
-      const sandbox=!!s?.sandbox,host=sandbox&&s.isHost&&isOwner();
-      show('sandbox-room-notice',sandbox);show('sandbox-game-notice',sandbox);show('sandbox-open-fun',host);show('sandbox-game-fun',host);
-      if(sandbox){const note='Owner Fun Elo: '+s.funRating+' (cosmetic) · '+(s.paused?'Clocks paused · ':'')+s.lastAction;text('sandbox-room-action',note);text('sandbox-game-action',note);}
-      const ranked=!!(s?.ranked||cred.ranked);show('online-invite-code',!ranked);show('ranked-match-summary',ranked);
-      if(ranked){if(s)renderIdentity($('ranked-opponent-rating'),s.players?.[s.side==='w'?'b':'w'],'Opponent',' · '+s.opponentRating+' Elo');else text('ranked-opponent-rating','Reconnecting ranked match');text('ranked-match-rating',s?.ratingDelta!=null?'Your Elo: '+s.newRating+' ('+(s.ratingDelta>=0?'+':'')+s.ratingDelta+')':s?'Your Elo: '+s.myRating:'');}
-      text('online-room-code',s?.code||cred.code||'Connecting…');text('online-room-color',s?'You · '+sideName(s.side):'Player session saved');text('online-room-time',s?(s.control==='0+0'?'Untimed':s.control):'Awaiting server');
-      text('online-room-status',onlineExpired?'This room is unavailable. Close it to create or join another.':waiting?'Waiting for your invited player. Your clock has not started.':active?(s.paused?'Both players connected. Sandbox clocks are paused.':'Both seats are occupied. The game clock continues while away.'):done?s.result:cancelled?'The room was cancelled.':'Connecting to your saved room…');
-      $('online-copy-code').disabled=!cred.code;$('online-copy-link').disabled=!cred.code;$('online-reconnect').disabled=onlineBusy;
-      show('online-cancel',!!(waiting&&s.isHost));$('online-cancel').disabled=onlineBusy||!onlineConnected;
-      show('online-forget',!!(done||cancelled||onlineExpired||!s||!onlineConnected));$('online-forget').disabled=onlineBusy;
-      show('online-view-game',!!(active||done));
+      if(s){renderIdentity($('online-white-name'),s.players?.w,s.side==='w'?'You':'Opponent',s.players?.w&&s.side==='w'?' · You':'');renderIdentity($('online-black-name'),s.players?.b,s.side==='b'?'You':waiting?'Waiting':'Opponent',s.players?.b&&s.side==='b'?' · You':'');}
+      const ranked=!!(s?.ranked||cred.ranked);
+      show('ranked-match-summary',ranked);text('ranked-game-tag',s?.funState==='accepted'?'Unrated continuation':s?.funState?'Rated result recorded':'Ranked game');
+      if(ranked){if(s)renderIdentity($('ranked-opponent-rating'),s.players?.[s.side==='w'?'b':'w'],'Opponent',' · '+s.opponentRating+' rated Elo');else text('ranked-opponent-rating','Reconnecting match');text('ranked-match-rating',s?.ratingDelta!=null?'Your rated Elo: '+s.newRating+' ('+(s.ratingDelta>=0?'+':'')+s.ratingDelta+')':s?'Your rated Elo: '+s.myRating:'');}
+      text('online-room-color',s?'You · '+sideName(s.side):'Player session saved');text('online-room-time',s?(s.control==='0+0'?'Untimed':s.control):'Awaiting server');
+      text('online-room-status',onlineExpired?'This game is unavailable. Close it to find another.':waiting?'This is a legacy waiting game. Cancel it to search for an opponent.':active?(pending?'Rated game finished · awaiting Fun consent':s.paused?'Clocks paused':'Connected · game clock continues while away'):done?s.result:cancelled?'Game cancelled':'Reconnecting to your game…');
+      $('online-reconnect').disabled=onlineBusy;show('online-cancel',!!(waiting&&s.isHost));$('online-cancel').disabled=onlineBusy||!onlineConnected;
+      show('online-forget',!!(cancelled||onlineExpired||!s||!onlineConnected||waiting&&!s?.ranked));$('online-forget').disabled=onlineBusy;
     }
-    show('ranked-rating-result',!!(done&&s?.ranked&&s.ratingDelta!=null));
-    if(done&&s?.ranked&&s.ratingDelta!=null)text('ranked-rating-result-value',s.newRating+' Elo · '+(s.ratingDelta>=0?'+':'')+s.ratingDelta);
+    const sandbox=!!s?.sandbox&&s.funState!=='declined';
+    show('sandbox-game-notice',sandbox&&!pending);if(sandbox)text('sandbox-game-action',(s.paused?'Clocks paused · ':'')+(s.lastAction||'Unrated game'));
+    show('fun-invitation',!!pending);
+    if(pending){text('fun-invite-title',s.funOwner?'Rated game conceded':'You won the rated game!');text('fun-invite-text',s.funOwner?'Your opponent can choose to continue. Your rated loss is recorded.':'Bloomxd conceded the rated game. Your win and rating change are recorded. If you accept, the same board continues unrated with owner-controlled positions and clocks. You can leave at any time.');show('fun-accept',!s.funOwner);$('fun-accept').disabled=onlineBusy||!onlineConnected;$('fun-decline').disabled=onlineBusy||!onlineConnected;}
+    show('ranked-rating-result',!!(s?.ranked&&s.ratingDelta!=null));if(s?.ranked&&s.ratingDelta!=null){text('ranked-result-label',s.funState?'Official rated result · '+(s.funOwner?'Loss':'Win'):'Rating change');text('ranked-rating-result-value',s.newRating+' Elo · '+(s.ratingDelta>=0?'+':'')+s.ratingDelta);}
     if(active||done){
       text('online-your-side','You · '+sideName(s.side));
-      const mine=active&&s.turn===s.side,status=done?s.result:!onlineConnected?'Connection interrupted — reconnecting':onlineBusy?'Synchronizing move…':mine?'Your turn'+(onlineGame?.isCheck()?' · Check':''):'Waiting for '+sideName(s.turn);
+      const mine=active&&!pending&&s.turn===s.side,status=done?s.result:pending?'Rated result recorded · awaiting decision':!onlineConnected?'Connection interrupted — reconnecting':onlineBusy?'Synchronizing…':mine?'Your turn'+(onlineGame?.isCheck()?' · Check':''):'Waiting for '+sideName(s.turn);
       if($('online-turn').textContent!==status)text('online-turn',status);$('online-turn').dataset.state=done?'done':mine&&onlineConnected?'mine':'other';
       const startParts=(s.startFen||START_FEN).split(' '),startPly=(Number(startParts[5])-1)*2+(startParts[1]==='b'?1:0);const movesText=onlineGame?.history().map((m,i)=>{const ply=startPly+i;return (ply%2===0?Math.floor(ply/2)+1+'. ':i===0?Math.floor(ply/2)+1+'... ':'')+m;}).join(' ')||'No moves yet';if($('online-moves').textContent!==movesText)text('online-moves',movesText);
-      const theirs=active&&s.drawOffer&&s.drawOffer!==s.side;show('online-draw-panel',!!theirs);if(theirs)text('online-draw-message','Your opponent offered a draw.');
-      $('online-offer-draw').disabled=!active||onlineBusy||!onlineConnected||!!s.drawOffer;$('online-offer-draw').textContent=s.drawOffer===s.side?'Draw offered':'Offer draw';
-      for(const id of ['online-resign','online-accept-draw','online-decline-draw'])$(id).disabled=!active||onlineBusy||!onlineConnected;
-      $('online-export').disabled=!done;$('online-review').disabled=!done;show('online-finish',!!done);
+      const theirs=active&&!pending&&s.drawOffer&&s.drawOffer!==s.side;show('online-draw-panel',!!theirs);
+      if(theirs)text('online-draw-message','Your opponent offered a draw.');
+      $('online-offer-draw').disabled=!active||pending||onlineBusy||!onlineConnected||!!s.drawOffer;$('online-offer-draw').textContent=s.drawOffer===s.side?'Draw offered':'Offer draw';
+      for(const id of ['online-resign','online-accept-draw','online-decline-draw'])$(id).disabled=!active||pending||onlineBusy||!onlineConnected;
+      $('online-resign').textContent=s.funState==='accepted'?'Leave Fun game':'Resign';$('online-export').disabled=!done;$('online-review').disabled=!done;show('online-finish',!!done);
     }
+    onlineFunRender();
     if(page==='online'){
       const fen=onlineGame?.fen()||START_FEN;
       if(forceBoard||lastRenderPage!=='online'||lastRender?.[0]!==fen){const h=onlineGame?.history({verbose:true})||[];renderBoard(fen,h.at(-1)||null,null,null,h.slice(-2));}
-      if(active||done){const v=$('online-turn').textContent;if($('sub').textContent!==v)text('sub',v);}else text('sub',waiting?'Waiting for a friend':cancelled?'Room cancelled':hasRoom?'Connecting to room':'Find an opponent or invite a friend');
-      text('board-hint',active?(s.sandbox?'Unrated sandbox · '+(s.paused?'Clocks paused':'Host can modify the game'):'Tap a piece on your turn. Online clocks do not pause.'):'Use the Room tab to create or join an online game.');
+      if(active||done){const v=$('online-turn').textContent;if($('sub').textContent!==v)text('sub',v);}else text('sub',waiting?'Legacy waiting game':cancelled?'Game cancelled':hasRoom?'Connecting to game':'Find a rated opponent');
+      text('board-hint',active?(pending?'The official rated game has ended. Decide whether to continue.':sandbox?'Fun game · '+(s.paused?'Clocks paused':'Unrated'):'Tap a piece on your turn. Online clocks do not pause.'):'Choose a time control to start matchmaking.');
       onlineClocks();decorateBoard();
     }
   }
   function onlineHandleResult(res,action){
     if(res.room){onlineConnected=true;if(!onlineApply(res.room)){onlineConnected=false;onlineConnection('Sync error','offline');return false;}}
     if(res.ok){onlineConnected=true;onlineConnection('Connected','connected');onlineMessage('');return true;}
+    if(!res.ok&&(action.startsWith('sandbox_')||action==='fun_offer'))funNotice(res.error||'Fun action failed.','error');
+    if(res.locked){funAuthUntil=0;funNotice(res.error,'error');onlineFunRender();return false;}
     if(res.status===401||res.status===403||res.status===410){onlineExpired=true;onlineConnection('Unavailable','offline');onlineMessage(res.error,'error');}
     else if(!res.status||res.status>=500){onlineConnected=false;onlineConnection('Disconnected','offline');onlineMessage(res.error,'error');onlinePollDelay=Math.min(12000,onlinePollDelay*2);}
     else{onlineConnection(onlineConnected?'Connected':'Not joined',onlineConnected?'connected':'connecting');onlineMessage(res.error||'Unable to complete the request.','error');}
@@ -1532,9 +1539,7 @@
     const res=await onlineAPI({action,ranked:!!cred.ranked,token:cred.token,code:cred.code,version:onlineState?.version,...extra});
     if(epoch!==onlineEpoch)return false;
     onlineBusy=false;
-    if(action==='join'&&res.sandboxConsentRequired&&!cred.ready&&!cred.sandboxConsent){
-      if(confirm(res.error+' Neither player’s real rating will change.')){cred.sandboxConsent=true;onlineStore();return onlineDo('join',{sandboxConsent:true});}
-    }
+    
     const ok=onlineHandleResult(res,action);if(page==='online')onlineRender();
     if(!ok&&!cred.ready&&res.status>=400&&res.status<500&&!res.room){
       // An explicit rejected create/join never occupied a seat. Allow trying another code.
@@ -1565,73 +1570,62 @@
     if(onlineState)setFlipped(onlineState.side==='b');else setFlipped(false);
     onlineRender(true);if(onlineCred){if(onlineExpired&&!onlineCred.ranked)onlineConnection('Unavailable','offline');else onlineReconnect();}else{onlineHealth();rankEnter();}
   }
-  function onlineLeave(){onlineClearTimer();rankClear();if(!onlineCred&&(rankQueue||rankBusy)){if(rankBusy)rankCancelOnLeave=true;else rankRequest('rank_cancel');}}
-  function onlineStart(action,code=null,options={}){
-    if(onlineCred||rankQueue||rankBusy){notify('Close the existing room or search first.');return;}
-    let token;try{token=onlineToken();}catch(e){onlineMessage('This browser cannot create a secure online session. Use HTTPS.','error');return;}
-    onlineEpoch++;onlineCred={action,token,code,ready:false,control:$('online-control').value,side:$('online-side').value,...options};onlineState=null;onlineGame=null;onlineExpired=false;onlineConnected=false;onlineStore();onlineMessage('');onlineConnection('Connecting','connecting');if(page!=='online')switchPage('online');else onlineReconnect();
+  function onlineLeave(){$('fun-password').value='';funNotice('');onlineClearTimer();rankClear();if(!onlineCred&&(rankQueue||rankBusy)){if(rankBusy)rankCancelOnLeave=true;else rankRequest('rank_cancel');}}
+  const funPresets={start:START_FEN,rook:'8/5pk1/6p1/8/3R4/6P1/5PK1/8 w - - 0 1',queen:'8/5pk1/6p1/8/3Q4/6P1/5PK1/8 b - - 0 1',opening:'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',knights:'4k3/ppp2ppp/2n2n2/8/8/2N2N2/PPP2PPP/4K3 w - - 0 1',pawns:'8/pp4kp/8/8/8/8/PP4KP/8 w - - 0 1'};
+  let funAuthUntil=0,funAuthChecked='',funAuthBusy=false;
+  function funNotice(msg='',kind='info'){text('fun-game-notice',msg);$('fun-game-notice').dataset.kind=kind;show('fun-game-notice',!!msg);}
+  function ownerFunRender(){if(!isOwner())return;const input=$('owner-display-elo'),value=accountData?.ownerDisplayElo??'';if(input.dataset.saved!==String(value)){input.value=value;input.dataset.saved=String(value);}for(const id of ['owner-display-save','owner-display-reset'])$(id).disabled=ownerBusy;}
+  async function saveOwnerElo(rating){
+    if(!isOwner()||!ownerUnlocked||ownerBusy)return;
+    const epoch=ownerEpoch;ownerBusy=true;ownerView();const res=await onlineAPI({action:'account_owner_display_elo',rating});
+    if(epoch!==ownerEpoch||page!=='owner')return;ownerBusy=false;
+    if(res.ok){accountData=res.account;rankAccount=res.account;accountRender();ownerNotice(rating===null?'Owner Elo reset.':'Owner Elo saved to the server.');ownerFunRender();}
+    else ownerHandleError(res);ownerView();
   }
-  function normalizeRoomCode(input){let c=input.trim();try{if(c.includes('#'))c=new URL(c,location.origin).hash.replace(/^#online\?room=/i,'');}catch(e){}return c.toUpperCase().replace(/[\s-]/g,'');}
-  const funPresets={start:START_FEN,rook:'8/5pk1/6p1/8/3R4/6P1/5PK1/8 w - - 0 1',queen:'8/5pk1/6p1/8/3Q4/6P1/5PK1/8 b - - 0 1',opening:'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3'};
-  function ownerFunRender(){
-    const s=onlineState,host=!!(isOwner()&&onlineCred&&!onlineCred.ranked&&s?.sandbox&&s.isHost),editable=host&&ownerUnlocked&&['waiting','active'].includes(s.status);
-    text('fun-room-state',host?'Sandbox '+s.code:onlineCred?'Another room is saved':'No sandbox open');
-    text('fun-room-info',host?s.status+' · '+s.control+' · '+s.lastAction:onlineCred?'Return to or close your existing room first.':'Start a private sandbox to experiment with a friend.');
-    $('fun-create').disabled=!!(onlineCred||rankQueue||rankBusy||ownerBusy||!ownerUnlocked);show('fun-return',!!onlineCred);show('fun-sync',!!onlineCred&&!onlineCred.ranked);
-    show('fun-modifiers',editable);show('fun-disabled',!editable);
-    if(!editable)return;
-    const old=$('fun-elo').dataset.roomCode;
-    if(old!==s.code){$('fun-elo').value=s.funRating;$('fun-elo').dataset.roomCode=s.code;}
-    text('fun-white-time',s.whiteMs==null?'Untimed':clockText(onlineRemain('w')));text('fun-black-time',s.blackMs==null?'Untimed':clockText(onlineRemain('b')));
-    text('fun-pause',s.paused?'Resume clocks':'Pause clocks');
-    for(const el of all('#fun-modifiers button'))el.disabled=ownerBusy||(['fun-pause','fun-reset'].includes(el.id)||el.hasAttribute('data-fun-side'))&&s.whiteMs==null;
+  listen('owner-display-save','click',()=>{const n=$('owner-display-elo').valueAsNumber;if(Number.isInteger(n)&&n>=100&&n<=9999)saveOwnerElo(n);else ownerNotice('Enter an Elo from 100 to 9999.','error');});
+  listen('owner-display-reset','click',()=>saveOwnerElo(null));
+  function onlineFunRender(){
+    const s=onlineState,eligible=!!(isOwner()&&s?.ranked&&s.status==='active'&&onlineCred?.ranked&&(!s.funState||s.funOwner));
+    show('online-fun-card',eligible);if(!eligible)return;
+    const ready=funAuthUntil>Date.now(),busy=onlineBusy||funAuthBusy,editable=ready&&s.funState==='accepted';
+    text('fun-mode-tag',s.funState==='pending'?'Awaiting consent':s.funState==='accepted'?'Unrated':'Rated');
+    show('fun-unlock-form',!ready&&!s.funState||!ready&&s.funState==='accepted');
+    show('fun-concede-box',ready&&!s.funState);show('fun-awaiting',s.funState==='pending');show('fun-modifiers',editable);
+    $('fun-unlock-button').disabled=busy;$('fun-concede').disabled=busy||!onlineConnected;$('fun-cancel-offer').disabled=busy||!onlineConnected;
+    if(editable){text('fun-white-time',clockText(onlineRemain('w')));text('fun-black-time',clockText(onlineRemain('b')));text('fun-pause',s.paused?'Resume clocks':'Pause clocks');for(const el of all('#fun-modifiers button'))el.disabled=busy||!onlineConnected;$('fun-undo').disabled=busy||!s.moves.length;}
+    if(funAuthChecked!==s.code&&!funAuthBusy){funAuthChecked=s.code;funAuthBusy=true;onlineAPI({action:'account_owner_fun_status'}).then(r=>{funAuthBusy=false;if(r.ok)funAuthUntil=r.unlockUntil;onlineFunRender();});}
   }
-  async function ownerFunRequest(action,extra={}){
-    if(!isOwner()||!ownerUnlocked||ownerBusy||!onlineCred||onlineCred.ranked)return;
-    const cred=onlineCred,epoch=ownerEpoch;
-    ownerBusy=true;ownerNotice('');ownerFunRender();
-    const r=await onlineAPI({action,code:cred.code,token:cred.token,version:onlineState?.version,...extra});
-    if(epoch!==ownerEpoch||page!=='owner'||cred!==onlineCred)return;
-    ownerBusy=false;
-    if(r.room)onlineApply(r.room);
-    if(!r.ok){if(r.locked){ownerLeave();ownerNotice('Owner tools locked. Confirm your password again.','error');return;}ownerNotice(r.error||'Sandbox request failed.','error');}
-    else {ownerNotice(action==='state'?'Room refreshed':r.room?.lastAction||'Sandbox updated');if(action==='sandbox_elo')$('fun-elo').value=r.room.funRating;}
-    ownerFunRender();
+  listen('fun-unlock-form','submit',async e=>{
+    e.preventDefault();if(!isOwner()||funAuthBusy)return;
+    funAuthBusy=true;const pw=$('fun-password').value;funNotice('');onlineFunRender();
+    let res;try{const params=await onlineAPI({action:'account_password_params',username:accountData.username});if(!params.ok||params.iterations!==600000)throw Error(params.error||'Password check unavailable');res=await onlineAPI({action:'account_owner_unlock',...await passwordProof(pw,params.salt)});if(res.ok)res=await onlineAPI({action:'account_owner_fun_status'});}catch(e){res={ok:false,error:e.message};}
+    $('fun-password').value='';funAuthBusy=false;if(res.ok){funAuthUntil=res.unlockUntil;funNotice('Fun controls unlocked.');}else funNotice(res.error||'Could not unlock.','error');onlineFunRender();
+  });
+  async function funAction(action,payload={}){
+    if(!isOwner()||onlineBusy||!onlineCred?.ranked||onlineState?.status!=='active')return;
+    funNotice('');const ok=await onlineDo(action,payload);
+    if(ok)funNotice(onlineState?.lastAction||'Updated');onlineFunRender();
   }
-  function openFun(){if(!isOwner())return;switchPage('owner');ownerSwitchTab('fun');}
-  listen('sandbox-open-fun','click',openFun);listen('sandbox-game-fun','click',openFun);
-  listen('fun-create','click',()=>{if(!isOwner()||!ownerUnlocked||ownerBusy)return;onlineStart('create',null,{sandbox:true,control:$('fun-control').value,side:$('fun-color').value});});
-  listen('fun-return','click',()=>switchPage('online'));
-  listen('fun-sync','click',()=>ownerFunRequest('state'));
-  listen('fun-elo-apply','click',()=>ownerFunRequest('sandbox_elo',{rating:Number($('fun-elo').value)}));
+  listen('fun-concede','click',()=>{if(confirm('Concede this rated game? Your opponent gets the rated win, and can accept or decline an unrated continuation.'))funAction('fun_offer');});
+  listen('fun-accept','click',()=>onlineDo('fun_accept'));listen('fun-decline','click',()=>onlineDo('fun_decline'));listen('fun-cancel-offer','click',()=>onlineDo('fun_decline'));
   listen('fun-preset','change',()=>show('fun-fen',$('fun-preset').value==='custom'));
-  listen('fun-position-apply','click',()=>{const key=$('fun-preset').value,choices=['rook','queen','opening'];const fen=key==='custom'?$('fun-fen').value.trim():key==='random'?funPresets[choices[Math.floor(Math.random()*choices.length)]]:funPresets[key];if(fen&&confirm('Replace the position and clear the moves for both sandbox players?'))ownerFunRequest('sandbox_position',{fen});});
-  for(const b of all('[data-fun-side]'))b.addEventListener('click',()=>ownerFunRequest('sandbox_time',{side:b.dataset.funSide,delta:Number(b.dataset.funDelta)}));
-  listen('fun-pause','click',()=>ownerFunRequest('sandbox_pause'));
-  listen('fun-reset','click',()=>ownerFunRequest('sandbox_reset_clocks'));
-  setInterval(()=>{if(page==='owner'&&ownerTab==='fun'&&ownerUnlocked&&onlineState?.sandbox)ownerFunRender();},1000);
-  let funPolling=false;
-  setInterval(async()=>{
-    const c=onlineCred;
-    if(document.hidden||page!=='owner'||ownerTab!=='fun'||!ownerUnlocked||ownerBusy||funPolling||!c?.ready||c.ranked||!onlineState?.sandbox)return;
-    funPolling=true;const epoch=ownerEpoch,r=await onlineAPI({action:'state',token:c.token,code:c.code});funPolling=false;
-    if(epoch===ownerEpoch&&c===onlineCred&&!ownerBusy&&r.ok&&r.room)onlineApply(r.room);
-  },3000);
-  function onlineInvite(code){switchPage('online');if(page!=='online')return;const c=normalizeRoomCode(code);if(onlineCodeRE.test(c)){$('online-code').value=c;if(onlineCred&&onlineCred.code!==c)onlineMessage('You have a saved room. Close it before joining this invitation.');}else onlineMessage('That invite code is invalid.','error');}
+  listen('fun-position-apply','click',()=>{const key=$('fun-preset').value,choices=['rook','queen','opening','knights','pawns'];const fen=key==='custom'?$('fun-fen').value.trim():key==='random'?funPresets[choices[Math.floor(Math.random()*choices.length)]]:funPresets[key];if(fen&&confirm('Replace the board and clear the moves for both players?'))funAction('sandbox_position',{fen});});
+  for(const b of all('[data-fun-side]'))b.addEventListener('click',()=>funAction('sandbox_time',{side:b.dataset.funSide,delta:Number(b.dataset.funDelta)}));
+  listen('fun-pause','click',()=>funAction('sandbox_pause'));
+  listen('fun-reset','click',()=>funAction('sandbox_reset_clocks'));
+  listen('fun-swap','click',()=>funAction('sandbox_swap_clocks'));
+  listen('fun-undo','click',()=>funAction('sandbox_undo'));
+  setInterval(()=>{if(page==='online'&&!$('online-fun-card').hidden)onlineFunRender();},1000);
+  function onlineInvite(){switchPage('online');onlineMessage('Private room invitations have been retired. Find an opponent through matchmaking.');}
   function onlineForget(){
-    if(onlineState?.status==='active'&&onlineCred?.ranked){notify('Resign or finish your ranked game first.');return;}
-    if(onlineState?.status==='active'&&!confirm('Forget this room on this device? The game and clock continue, and you may not be able to reconnect.'))return;
+    funNotice('');$('fun-password').value='';funAuthChecked='';    if(onlineState?.status==='active'&&onlineCred?.ranked){notify('Resign or finish your ranked game first.');return;}
+    if(onlineState?.status==='active'&&!confirm('Close this game on this device? The game and clock continue, and you may not be able to reconnect.'))return;
     if(onlineCred&&!onlineCred.ready&&!confirm('Close this saved connection attempt?'))return;
-    onlineClearTimer();onlineEpoch++;onlineCred=null;onlineState=null;onlineGame=null;onlineExpired=false;onlineBusy=false;onlinePollBusy=false;onlineConnected=false;onlineStore();selectedSquare=null;onlineMessage('');onlineRender(true);selectTools('Room');onlineHealth();rankEnter();
+    onlineClearTimer();onlineEpoch++;onlineCred=null;onlineState=null;onlineGame=null;onlineExpired=false;onlineBusy=false;onlinePollBusy=false;onlineConnected=false;onlineStore();selectedSquare=null;onlineMessage('');onlineRender(true);selectTools('Game');onlineHealth();rankEnter();
   }
   async function onlineMove(from,to,promotion){if(!onlinePlayableGame())return;selectedSquare=null;await onlineDo('move',{from,to,promotion:promotion||null});}
-  listen('online-create','click',()=>onlineStart('create'));
-  listen('online-join','click',()=>{const c=normalizeRoomCode($('online-code').value);if(!onlineCodeRE.test(c)){onlineMessage('Enter the 10-character code from your friend.','error');return;}onlineStart('join',c);});
-  listen('online-code','keydown',e=>{if(e.key==='Enter')$('online-join').click();});
-  listen('online-copy-code','click',()=>{if(onlineCred?.code)copy(onlineCred.code);});
-  listen('online-copy-link','click',()=>{if(onlineCred?.code)copy(location.origin+location.pathname+'#online?room='+encodeURIComponent(onlineCred.code));});
   listen('online-reconnect','click',onlineReconnect);listen('online-cancel','click',()=>onlineDo('cancel'));
-  listen('online-forget','click',onlineForget);listen('online-view-game','click',()=>selectTools('Game'));listen('online-finish','click',onlineForget);
+  listen('online-forget','click',onlineForget);listen('online-finish','click',onlineForget);
   listen('online-resign','click',()=>{if(onlineState?.status==='active'&&confirm('Resign this online game?'))onlineDo('resign');});
   listen('online-offer-draw','click',()=>onlineDo('offer_draw'));
   listen('online-accept-draw','click',()=>onlineDo('accept_draw'));listen('online-decline-draw','click',()=>onlineDo('decline_draw'));

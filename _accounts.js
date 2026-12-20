@@ -97,6 +97,13 @@ export async function accountAction(db,request,b,pepper){
   }
   const unlock=await db.prepare('SELECT expires_at FROM ca_owner_unlocks WHERE token_hash=? AND expires_at>?').bind(tokenHash,now).first();
   if(!unlock)return json({ok:false,locked:true,error:'Confirm your password to unlock owner tools.'},403);
+  if(b.action==='account_owner_fun_status')return json({ok:true,unlockUntil:unlock.expires_at});
+  if(b.action==='account_owner_display_elo'){
+   if(b.rating!==null&&(!Number.isInteger(b.rating)||b.rating<100||b.rating>9999))return error('Choose an Owner Elo between 100 and 9999, or reset it.');
+   const change=b.rating===null?db.prepare('DELETE FROM ca_owner_display_elo WHERE account_id=?').bind(account.id):db.prepare('INSERT INTO ca_owner_display_elo(account_id,rating) VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET rating=excluded.rating').bind(account.id,b.rating);
+   await db.batch([change,db.prepare("INSERT INTO ca_owner_audit(action,target_id,detail,created_at) VALUES('owner_display_elo',777,?,?)").bind(b.rating===null?'Owner Elo reset':'Owner Elo set to '+b.rating,now)]);
+   return json({ok:true,account:await accountProfile(db,account)});
+  }
   if(b.action==='account_owner_customize'){
    if(!validFlair(b))return error('Choose a valid appearance preset.');
    await db.batch([db.prepare("UPDATE ca_player_ids SET color=?,piece=?,effect=? WHERE account_id=? AND player_id=777 AND role='owner'").bind(b.color,b.piece,b.effect,account.id),styleAudit(db,now)]);

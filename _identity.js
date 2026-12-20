@@ -30,27 +30,31 @@ export const ROOM_ID_TABLE=`CREATE TABLE IF NOT EXISTS ca_room_identities (
  account_id TEXT REFERENCES ca_accounts(id) ON DELETE SET NULL,
  PRIMARY KEY(code,side)
 )`;
+export const OWNER_ELO_TABLE=`CREATE TABLE IF NOT EXISTS ca_owner_display_elo(
+ account_id TEXT PRIMARY KEY REFERENCES ca_accounts(id) ON DELETE CASCADE,
+ rating INTEGER NOT NULL CHECK(rating BETWEEN 100 AND 9999)
+)`;
 let ready=null;
 export async function identitySchema(db){
- if(!ready)ready=db.batch([IDENTITY_TABLE,IDENTITY_TRIGGER,IDENTITY_BACKFILL,OWNER_UNLOCK_TABLE].map(s=>db.prepare(s))).catch(e=>{ready=null;throw e;});
+ if(!ready)ready=db.batch([IDENTITY_TABLE,IDENTITY_TRIGGER,IDENTITY_BACKFILL,OWNER_UNLOCK_TABLE,OWNER_ELO_TABLE].map(s=>db.prepare(s))).catch(e=>{ready=null;throw e;});
  await ready;
 }
 export const PUBLIC_COLUMNS='a.username,p.player_id,p.role,p.color,p.piece,p.effect';
 export function publicIdentity(row){
  if(!row?.username||!Number.isInteger(row.player_id))return null;
  const owner=row.role==='owner'&&row.player_id===777;
- return {username:row.username,playerId:row.player_id,role:owner?'owner':'player',...(owner?{flair:{color:row.color,piece:row.piece,effect:row.effect}}:{})};
+ return {username:row.username,playerId:row.player_id,role:owner?'owner':'player',...(owner?{flair:{color:row.color,piece:row.piece,effect:row.effect},...(Number.isInteger(row.owner_display_elo)?{ownerDisplayElo:row.owner_display_elo}:{})}:{})};
 }
 export async function playerIdentity(db,id){
- const row=await db.prepare('SELECT '+PUBLIC_COLUMNS+' FROM ca_accounts a JOIN ca_player_ids p ON p.account_id=a.id WHERE a.id=?').bind(id).first();
+ const row=await db.prepare('SELECT '+PUBLIC_COLUMNS+',e.rating AS owner_display_elo FROM ca_accounts a JOIN ca_player_ids p ON p.account_id=a.id LEFT JOIN ca_owner_display_elo e ON e.account_id=a.id WHERE a.id=?').bind(id).first();
  return publicIdentity(row);
 }
 export async function rankedIdentities(db,match){
- const rows=await db.prepare('SELECT a.id,'+PUBLIC_COLUMNS+' FROM ca_accounts a JOIN ca_player_ids p ON p.account_id=a.id WHERE a.id IN (?,?)').bind(match.white_id,match.black_id).all();
+ const rows=await db.prepare('SELECT a.id,'+PUBLIC_COLUMNS+',e.rating AS owner_display_elo FROM ca_accounts a JOIN ca_player_ids p ON p.account_id=a.id LEFT JOIN ca_owner_display_elo e ON e.account_id=a.id WHERE a.id IN (?,?)').bind(match.white_id,match.black_id).all();
  return {w:publicIdentity(rows.results.find(r=>r.id===match.white_id)),b:publicIdentity(rows.results.find(r=>r.id===match.black_id))};
 }
 export async function roomIdentities(db,code){
- const rows=await db.prepare('SELECT r.side,'+PUBLIC_COLUMNS+' FROM ca_room_identities r JOIN ca_accounts a ON a.id=r.account_id JOIN ca_player_ids p ON p.account_id=a.id WHERE r.code=?').bind(code).all();
+ const rows=await db.prepare('SELECT r.side,'+PUBLIC_COLUMNS+',e.rating AS owner_display_elo FROM ca_room_identities r JOIN ca_accounts a ON a.id=r.account_id JOIN ca_player_ids p ON p.account_id=a.id LEFT JOIN ca_owner_display_elo e ON e.account_id=a.id WHERE r.code=?').bind(code).all();
  return {w:publicIdentity(rows.results.find(r=>r.side==='w')),b:publicIdentity(rows.results.find(r=>r.side==='b'))};
 }
 export function validFlair(b){

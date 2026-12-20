@@ -1,7 +1,7 @@
 import {rankRestriction} from './_owner.js';
 import {rankedIdentities} from './_identity.js';
 /* Ranked matchmaking. Only authenticated accounts can join a ranked queue. */
-import {accountSchema,signedInAccount,accountProfile,ratingCategory,recordRankedResult,randomHex} from './_accounts.js';
+import {accountSchema,signedInAccount,accountProfile,ratingCategory,recordRankedResult,randomHex,unlockedOwner} from './_accounts.js';
 const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',LEASE=24000;
 const SCHEMA=[
  `CREATE TABLE IF NOT EXISTS ca_queue (
@@ -12,7 +12,13 @@ const SCHEMA=[
  white_id TEXT NOT NULL, black_id TEXT NOT NULL, white_rating INTEGER NOT NULL,
  black_rating INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
  `CREATE TABLE IF NOT EXISTS ca_ranked_locks (account_id TEXT PRIMARY KEY, code TEXT NOT NULL)`,
- `CREATE INDEX IF NOT EXISTS ca_ranked_locks_code ON ca_ranked_locks(code)`
+ `CREATE INDEX IF NOT EXISTS ca_ranked_locks_code ON ca_ranked_locks(code)`,
+ `CREATE TABLE IF NOT EXISTS ca_ranked_fun (
+  code TEXT PRIMARY KEY REFERENCES chessalytic_rooms(code) ON DELETE CASCADE,
+  owner_id TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','accepted','declined')),
+  rated_outcome TEXT NOT NULL CHECK(rated_outcome IN ('1-0','0-1')),
+  rated_moves TEXT NOT NULL, expires_at INTEGER NOT NULL
+ )`
 ];
 let schemaPromise=null;
 async function schema(db){await accountSchema(db);if(!schemaPromise)schemaPromise=db.batch(SCHEMA.map(s=>db.prepare(s))).catch(e=>{schemaPromise=null;throw e;});await schemaPromise;}
@@ -26,26 +32,76 @@ const getQueue=(db,id)=>db.prepare('SELECT * FROM ca_queue WHERE account_id=?').
 const members=(r,id)=>r&&(r.white_id===id||r.black_id===id);
 const maxDiff=(wait)=>Math.min(100000,180+Math.floor(Math.max(0,wait)/10000)*100+(wait>=90000?100000:0));
 
-async function finalize(db,match,room){
- if(!match||room.status!=='ended')return null;
- const result=await recordRankedResult(db,{gameId:'ranked:'+match.code,control:match.control,whiteId:match.white_id,blackId:match.black_id,outcome:room.outcome});
- await db.prepare('DELETE FROM ca_ranked_locks WHERE code=?').bind(match.code).run();
+const getFun=(db,c)=>db.prepare('SELECT * FROM ca_ranked_fun WHERE code=?').bind(c).first();
+async function finalize(db,match,room,fun=null){
+ if(!match||room.status!=='ended'&&!fun)return null;
+ const result=await recordRankedResult(db,{gameId:'ranked:'+match.code,control:match.control,whiteId:match.white_id,blackId:match.black_id,outcome:fun?fun.rated_outcome:room.outcome});
+ // Keep both game locks while the invitation or continuation is active.
+ if(room.status==='ended')await db.prepare('DELETE FROM ca_ranked_locks WHERE code=?').bind(match.code).run();
  return result;
 }
 async function decorate(db,roomView,match,id,roomRow){
- const white=match.white_id===id;
- const result=roomRow.status==='ended'?await finalize(db,match,roomRow):null;
+ const white=match.white_id===id,fun=await getFun(db,match.code);
+ const result=await finalize(db,match,roomRow,fun);
  return {...roomView,players:await rankedIdentities(db,match),ranked:true,category:match.category,myRating:white?match.white_rating:match.black_rating,opponentRating:white?match.black_rating:match.white_rating,
   ratingDelta:result?(white?result.white_delta:result.black_delta):null,
-  newRating:result?(white?result.white_before+result.white_delta:result.black_before+result.black_delta):null};
+  newRating:result?(white?result.white_before+result.white_delta:result.black_before+result.black_delta):null,
+  ...(fun?{funState:fun.state,funOwner:fun.owner_id===id,funOwnerSide:match.white_id===fun.owner_id?'w':'b',ratedOutcome:fun.rated_outcome,ratedMoves:fun.rated_moves?fun.rated_moves.split(' '):[],funExpires:fun.expires_at}:{})};
+}
+// State transitions and position/clock metadata are committed with the same room version.
+async function resolveFun(db,room,fun,accept,now){
+ const state=accept?'accepted':'declined';
+ const ended=accept?'active':'ended';
+ const result=accept?null:'Rated game won by owner concession';
+ const updates=await db.batch([
+  db.prepare("UPDATE ca_ranked_fun SET state=? WHERE code=? AND state='pending' AND EXISTS(SELECT 1 FROM chessalytic_rooms WHERE code=? AND version=? AND status='active')").bind(state,room.code,room.code,room.version),
+  db.prepare('UPDATE ca_sandbox_rooms SET paused=?,last_action=? WHERE code=? AND EXISTS(SELECT 1 FROM chessalytic_rooms WHERE code=? AND version=?) AND EXISTS(SELECT 1 FROM ca_ranked_fun WHERE code=? AND state=?)').bind(accept?1:0,accept?'Both players accepted Fun mode · clocks paused':'Fun continuation closed',room.code,room.code,room.version,room.code,state),
+  db.prepare("UPDATE chessalytic_rooms SET status=?,result=?,outcome=?,turn_since=NULL,draw_offer=NULL,version=version+1,expires_at=? WHERE code=? AND version=? AND status='active' AND EXISTS(SELECT 1 FROM ca_ranked_fun WHERE code=? AND state=?)").bind(ended,result,accept?null:fun.rated_outcome,now+(accept?2:7)*86400000,room.code,room.version,room.code,state)
+ ]);
+ return Number(updates[0].meta?.changes)===1;
+}
+async function currentRoom(db,match,room,core,now){
+ if(room?.status!=='active')return room;
+ const fun=await getFun(db,match.code);
+ if(fun?.state==='pending'&&fun.expires_at<=now){
+  await resolveFun(db,room,fun,false,now);
+  return core.readRoom(db,match.code);
+ }
+ // A pending invitation pauses the board and both clocks.
+ if(fun?.state==='pending')return room;
+ if(fun?.state==='accepted'&&room.expires_at<=now){
+  await db.prepare("UPDATE chessalytic_rooms SET status='ended',result='Fun game expired',outcome='1/2-1/2',turn_since=NULL,draw_offer=NULL,version=version+1,expires_at=? WHERE code=? AND version=? AND status='active'").bind(now+7*86400000,room.code,room.version).run();
+  return core.readRoom(db,match.code);
+ }
+ return core.settleClock(db,room,now);
 }
 async function resume(db,account,core){
  const lock=await getLock(db,account.id);if(!lock)return null;
  const m=await getMatch(db,lock.code);let r=await core.readRoom(db,lock.code);
  if(!members(m,account.id)||!r){await db.prepare('DELETE FROM ca_ranked_locks WHERE account_id=? AND code=?').bind(account.id,lock.code).run();return null;}
- if(r.status==='active')r=await core.settleClock(db,r,Date.now());
+ r=await currentRoom(db,m,r,core,Date.now());
  if(!r)return null;
  return decorate(db,core.view(r,idHash(account.id)),m,account.id,r);
+}
+async function offerFun(db,match,room,account,request,b,core,now){
+ const owner=await unlockedOwner(db,request);
+ if(!owner||owner.id!==account.id)return json({ok:false,error:'Confirm your password to unlock Fun controls.',locked:true},403);
+ if(b.version!==room.version)return error('Game changed. Reconnect and try again.',409);
+ const w=match.white_id===account.id, outcome=w?'0-1':'1-0';
+ let white=room.white_ms,black=room.black_ms;
+ const elapsed=room.turn_since==null?0:Math.max(0,now-room.turn_since);
+ if(room.turn==='w')white=Math.max(0,white-elapsed);else black=Math.max(0,black-elapsed);
+ // A timed-out game should not be converted; normal settlement takes priority.
+ if(white<=0||black<=0)return error('Game clock expired. Reconnect.',409);
+ const statements=[
+  db.prepare("INSERT OR IGNORE INTO ca_ranked_fun(code,owner_id,state,rated_outcome,rated_moves,expires_at) SELECT code,?,'pending',?,moves,? FROM chessalytic_rooms WHERE code=? AND status='active' AND version=? AND NOT EXISTS(SELECT 1 FROM ca_sandbox_rooms s WHERE s.code=chessalytic_rooms.code)").bind(account.id,outcome,now+120000,room.code,room.version),
+  db.prepare("INSERT OR IGNORE INTO ca_sandbox_rooms(code,owner_id,start_fen,paused,last_action) SELECT code,?, ?,1,'Rated game conceded · awaiting opponent consent' FROM chessalytic_rooms WHERE code=? AND version=? AND changes()=1").bind(account.id,'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',room.code,room.version),
+  db.prepare("UPDATE chessalytic_rooms SET white_ms=?,black_ms=?,turn_since=NULL,draw_offer=NULL,version=version+1,expires_at=? WHERE code=? AND version=? AND changes()=1").bind(white,black,now+2*86400000,room.code,room.version)
+ ];
+ const results=await db.batch(statements);
+ if(Number(results[0].meta?.changes)!==1||Number(results[2].meta?.changes)!==1)return error('Game changed. Try again.',409);
+ const fresh=await core.readRoom(db,match.code);
+ return json({ok:true,room:await decorate(db,core.view(fresh,idHash(account.id)),match,account.id,fresh)});
 }
 async function pair(db,account,queue){
  const now=Date.now(),cat=ratingCategory(queue.control);
@@ -126,16 +182,44 @@ export async function matchAction(db,request,b,core){
   const waiting=matched?null:await getQueue(db,account.id);
   return json({ok:true,room:matched,queue:waiting&&waiting.touched_at>now-LEASE?{control:waiting.control,startedAt:waiting.queued_at}:null});
  }
- if(!['state','move','resign','offer_draw','accept_draw','decline_draw'].includes(b.action))return error('Unknown ranked action.');
+ if(!['state','move','resign','offer_draw','accept_draw','decline_draw','fun_offer','fun_accept','fun_decline','sandbox_time','sandbox_pause','sandbox_reset_clocks','sandbox_position','sandbox_undo','sandbox_swap_clocks'].includes(b.action))return error('Unknown ranked action.');
  const match=await getMatch(db,String(b.code||'').toUpperCase());
  if(!members(match,account.id))return error('This ranked match belongs to different players.',403);
  let room=await core.readRoom(db,match.code);
  if(!room)return error('Match no longer available.',410);
- if(room.status==='active')room=await core.settleClock(db,room,now);
+ room=await currentRoom(db,match,room,core,now);
  // An old, completed match remains readable while retained, even after its locks are released.
  if(room.status==='ended'){
   const view=await decorate(db,core.view(room,idHash(account.id)),match,account.id,room);
   return json({ok:true,room:view});
+ }
+ const fun=await getFun(db,match.code);
+ const decorateCurrent=async()=>{const fresh=await core.readRoom(db,match.code);return decorate(db,core.view(fresh,idHash(account.id)),match,account.id,fresh);};
+ if(b.action==='fun_offer'){
+  if(fun)return json({ok:false,error:'Fun mode was already offered.',room:await decorateCurrent()},409);
+  return offerFun(db,match,room,account,request,b,core,now);
+ }
+ if(fun?.state==='pending'){
+  if(b.action==='state')return json({ok:true,room:await decorateCurrent()});
+  const accept=b.action==='fun_accept'&&fun.owner_id!==account.id;
+  const decline=b.action==='fun_decline'||b.action==='resign';
+  if(!accept&&!decline)return json({ok:false,error:'Wait for the opponent to accept Fun mode, or decline.',room:await decorateCurrent()},409);
+  if(b.version!==room.version)return json({ok:false,error:'Game changed. Try again.',room:await decorateCurrent()},409);
+  // Settle the official concession before the position can be edited.
+  await finalize(db,match,room,fun);
+  await resolveFun(db,room,fun,accept,now);
+  return json({ok:true,room:await decorateCurrent()});
+ }
+ if(b.action==='fun_accept'||b.action==='fun_decline')return json({ok:false,error:'No pending Fun invitation.',room:await decorateCurrent()},409);
+ if(b.action.startsWith('sandbox_')){
+  const owner=await unlockedOwner(db,request);
+  if(!owner||owner.id!==account.id)return json({ok:false,error:'Confirm your password to unlock Fun controls.',locked:true},403);
+  if(fun?.state!=='accepted'||fun.owner_id!==owner.id)return error('Your opponent must accept Fun mode first.',403);
+  await finalize(db,match,room,fun);
+  const res=await core.sandboxAction(db,b,idHash(account.id),owner);
+  const payload=await res.json();
+  if(payload.room)payload.room=await decorateCurrent();
+  return json(payload,res.status);
  }
  const response=await core.queryRoom(db,{...b,code:match.code},idHash(account.id));
  const result=await response.json();
