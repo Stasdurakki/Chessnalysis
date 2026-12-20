@@ -1,3 +1,4 @@
+import {matchAction,settleAccountRanked} from './_matchmaking.js';
 import {accountAction} from './_accounts.js';
 /* Chessalytic online play — Pages advanced-mode Worker. */
 const window={};
@@ -107,8 +108,8 @@ async function create(db,b,h){
  const code=hostCode(h),now=Date.now();
  let row=await readRoom(db,code);
  if(row&&row.host_hash===h&&row.expires_at>now)return reply(row,h);
- if(row&&row.expires_at>now)return error('Room code collision. Try creating a new room.',409);
- await db.prepare('DELETE FROM chessalytic_rooms WHERE code IN (SELECT code FROM chessalytic_rooms WHERE expires_at <= ? LIMIT 50)').bind(now).run();
+ if(row&&(row.expires_at>now||row.host_hash.startsWith('acct:')))return error('Room code collision. Try creating a new room.',409);
+ await db.prepare("DELETE FROM chessalytic_rooms WHERE code IN (SELECT code FROM chessalytic_rooms WHERE expires_at <= ? AND host_hash NOT LIKE 'acct:%' LIMIT 50)").bind(now).run();
  if(row&&row.expires_at<=now)await db.prepare('DELETE FROM chessalytic_rooms WHERE code = ? AND expires_at <= ?').bind(code,now).run();
  const [mins,inc]=b.control.split('+').map(Number),ms=mins?mins*60000:null,hostSide=b.side==='random'?(crypto.getRandomValues(new Uint8Array(1))[0]&1?'w':'b'):b.side;
  await db.prepare('INSERT OR IGNORE INTO chessalytic_rooms (code,host_hash,host_side,control,status,white_ms,black_ms,increment_ms,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(code,h,hostSide,b.control,'waiting',ms,ms,inc*1000,now,now+DAY).run();
@@ -189,9 +190,14 @@ export default {
   try{
    if(typeof b.action==='string'&&b.action.startsWith('account_')){
     if(origin!==url.origin)return error('Same-origin request required.',403);
+    if(b.action==='account_me'){await schema(env.CHESS_DB);await settleAccountRanked(env.CHESS_DB,request,{readRoom,settleClock,view,queryRoom});}
     return await accountAction(env.CHESS_DB,request,b);
    }
    await schema(env.CHESS_DB);
+   if(b.ranked===true||typeof b.action==='string'&&b.action.startsWith('rank_')){
+    if(origin!==url.origin)return error('Same-origin request required.',403);
+    return await matchAction(env.CHESS_DB,request,b,{readRoom,settleClock,view,queryRoom});
+   }
    if(b.action==='health')return json({ok:true,service:'Chessalytic Online',version:1});
    if(!validToken(b.token))return error('Invalid player session.',401);
    const h=await tokenHash(b.token);

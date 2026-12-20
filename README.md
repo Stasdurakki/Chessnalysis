@@ -18,7 +18,7 @@ Chessalytic is a free chess analysis and training platform. Review your games, u
 
 ### Accounts and ratings
 - Optional pseudonymous accounts with a private generated sign-in key, without email addresses or passwords.
-- Separate Bullet, Blitz, Rapid and Classical Elo ratings beginning at 1000, with server-tracked game counts and results. Ratings update in ranked matchmaking; private, local and computer games are unrated. Ranked matchmaking is not available yet.
+- Separate Bullet, Blitz, Rapid and Classical Elo ratings beginning at 1000, with server-tracked game counts and results. Ratings update in ranked matchmaking; private, local and computer games are unrated. Ranked matchmaking pairs signed-in players by time control and rating.
 
 ### Training
 - Solve legally verified mate puzzles, with mirrored and color-swapped variations.
@@ -33,11 +33,11 @@ Chessalytic is a free chess analysis and training platform. Review your games, u
 
 ## Privacy
 
-Chess analysis runs using Stockfish on the device. Reviews, local game history, preferences and training progress are stored in the browser, without requiring an account. Optional accounts store a username, hashed sign-in key, hashed session tokens and ratings in the server database. The generated sign-in key is shown once and cannot be recovered if lost. Online rooms additionally store move history, clock state, room codes and hashed player-session tokens in a server database. Private room codes should only be shared with the intended opponent. The player-session token is saved in the browser for reconnecting; clearing browser data can remove access to an unfinished room. Waiting rooms expire after a day, active rooms after two days without an update, and completed rooms after seven days; expired records are cleaned up when new rooms are created. No online chat, personal details, or public profile pages are included.
+Chess analysis runs using Stockfish on the device. Reviews, local game history, preferences and training progress are stored in the browser, without requiring an account. Optional accounts store a username, hashed sign-in key, hashed session tokens and ratings in the server database. The generated sign-in key is shown once and cannot be recovered if lost. Online rooms additionally store move history, clock state, room codes and hashed player-session tokens in a server database. Private room codes should only be shared with the intended opponent. The player-session token is saved in the browser for reconnecting; clearing browser data can remove access to an unfinished room. Private waiting rooms expire after a day, private active rooms after two days without an update, and completed rooms after seven days; expired records are cleaned up when new rooms or searches are created. Ranked results are retained until their ratings are settled. Ranked matchmaking stores queue entries, player identifiers, match history, and rating adjustments. Queue entries expire when a player stops polling. No online chat, personal details, or public profile pages are included.
 
 ## About engine results
 
-Move classifications, accuracy estimates, puzzle difficulty and computer ratings are approximate rather than official ratings. Deep analysis may take considerable time. The puzzle library contains composed chess positions and the daily challenge rotates through a finite verified collection. Local game clocks pause when leaving the play workspace or hiding the tab; online clocks do not pause. Timeout adjudication and automatic repetition/draw rules are simplified. Online play is currently private, invite-based and near-real-time via polling; public matchmaking and anti-cheat detection are not available yet. Account ratings are initialized but only future ranked matchmaking can change them.
+Move classifications, accuracy estimates, puzzle difficulty and computer ratings are approximate rather than official ratings. Deep analysis may take considerable time. The puzzle library contains composed chess positions and the daily challenge rotates through a finite verified collection. Local game clocks pause when leaving the play workspace or hiding the tab; online clocks do not pause. Timeout adjudication and automatic repetition/draw rules are simplified. Online play supports private invite rooms and ranked matchmaking, with near-real-time updates via polling. Public matchmaking is available for signed-in accounts. Anti-cheat detection is not available yet. Ratings change only in server-verified ranked games.
 
 ## Credits
 
