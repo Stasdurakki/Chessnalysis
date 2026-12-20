@@ -1106,7 +1106,7 @@
   listen('skip-task','click',()=>{if(!task||task.kind!=='puzzle')return;if(task.original.level==='daily'){notify('Choose another difficulty in Setup to leave the daily challenge.');return;}recordPuzzle(false);puzzleIndex++;loadPuzzle();});
   listen('practice-game','click',()=>{switchPage('training');setTrainingMode('puzzle');$('puzzle-level').value='game';updatePuzzleInfo();startPuzzles();});
   /* Local play: independent Stockfish worker; no interference with analysis. */
-  let playState=null, botEngine=null, botEpoch=0;
+  let playState=null, botEngine=null, botEpoch=0, botPause=null;
   function selectTools(label){window.dispatchEvent(new CustomEvent('chessalytic:tab',{detail:label}));}
   function playHistory(){let v=safeRead(historyKey,[]);return Array.isArray(v)?v:[];}
   function persistPlay(){const s=playState;if(!s)return;safeWrite(activeKey,{pgn:s.game.pgn(),mode:s.mode,level:s.level,side:s.side,over:s.over,result:s.result,outcome:s.outcome,recorded:s.recorded,control:s.control,remaining:s.remaining,increment:s.increment,snapshots:s.snapshots});}
@@ -1114,7 +1114,7 @@
   function finishPlay(result,outcome){const s=playState;if(!s||s.recorded)return;s.over=true;s.result=result;s.outcome=outcome;s.recorded=true;s.since=0;stopBot();s.game.setHeader('Result',outcome);let list=playHistory();list.unshift({id:Date.now().toString(36),date:Date.now(),label:s.mode==='bot'?'Computer · '+s.level:'Local game',result,outcome,pgn:s.game.pgn()});safeWrite(historyKey,list.slice(0,50));progress.games++;activity('Game finished · '+result);persistPlay();resultPopup('play',result,outcome,s.mode==='bot'?s.side:null);}
   function clockText(ms){if(ms==null)return '∞';let t=Math.max(0,Math.ceil(ms/1000));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');}
   function clockNow(s,c){return s.remaining[c]==null?null:Math.max(0,s.remaining[c]-(s.since&&s.game.turn()===c?Date.now()-s.since:0));}
-  function updateClocks(){const s=playState;if(page!=='play'||!s){show('clock-top',false);show('clock-bottom',false);return;}const timed=s.remaining.w!=null;show('clock-top',true);show('clock-bottom',true);for(const [id,c] of [['clock-top',flipped?'w':'b'],['clock-bottom',flipped?'b':'w']]){const v=clockNow(s,c);renderIdentity($(id+'-name'),s.mode==='bot'&&c===s.side?accountData:null,s.mode==='bot'?(c===s.side?'You':'Computer'):sideName(c));text(id+'-time',timed?clockText(v):'—');captureSummary(id,s.game,c);lowTimeAlert('local-'+c,v,!s.over&&s.game.turn()===c&&(s.mode==='local'||s.side===c)&&!!s.since);$(id).classList.toggle('active',!s.over&&s.game.turn()===c&&!!s.since);$(id).classList.toggle('low',timed&&v<20000);}}
+  function updateClocks(){const s=playState;if(page!=='play'||!s){show('clock-top',false);show('clock-bottom',false);return;}const timed=s.remaining.w!=null;show('clock-top',true);show('clock-bottom',true);for(const [id,c] of [['clock-top',flipped?'w':'b'],['clock-bottom',flipped?'b':'w']]){const v=clockNow(s,c);renderIdentity($(id+'-name'),s.mode==='bot'&&c===s.side?accountData:null,s.mode==='bot'?(c===s.side?'You':s.busy&&!s.over&&s.game.turn()===c?'Computer · thinking…':'Computer'):sideName(c));text(id+'-time',timed?clockText(v):'—');captureSummary(id,s.game,c);lowTimeAlert('local-'+c,v,!s.over&&s.game.turn()===c&&(s.mode==='local'||s.side===c)&&!!s.since);$(id).classList.toggle('active',!s.over&&s.game.turn()===c&&!!s.since);$(id).classList.toggle('low',timed&&v<20000);}}
   function tickPlay(){const s=playState;if(!s||!s.since||s.over)return;const c=s.game.turn();if(clockNow(s,c)<=0){s.remaining[c]=0;s.since=0;const other=c==='w'?'b':'w';const opp=s.game.board().flat().filter(x=>x&&x.color===other&&x.type!=='k');const draw=!opp.length||s.game.isInsufficientMaterial();finishPlay(draw?'Draw on time · insufficient material':sideName(other)+' wins on time',draw?'1/2-1/2':other==='w'?'1-0':'0-1');if(page==='play')drawPlay();}updateClocks();}
   function pauseClock(){const s=playState;if(!s||!s.since)return;tickPlay();if(s.since){s.remaining[s.game.turn()]=clockNow(s,s.game.turn());s.since=0;}}
   function resumeClock(){const s=playState;if(s&&!s.over&&s.remaining.w!=null&&!s.since&&page==='play'&&!document.hidden)s.since=Date.now();}
@@ -1125,10 +1125,74 @@
   window.addEventListener('pagehide',()=>{pauseClock();persistPlay();});
   function drawPlayIf(){if(playState)drawPlay();}
 
-  function stopBot(){botEpoch++;if(botEngine){botEngine.w.terminate();botEngine=null;}if(playState)playState.busy=false;}
-  function drawPlay(){const s=playState,g=s.game; if(g.isGameOver()&&!s.over){const winner=g.turn()==='w'?'b':'w';finishPlay(g.isCheckmate()?sideName(winner)+' wins by checkmate':'Draw',g.isCheckmate()?(winner==='w'?'1-0':'0-1'):'1/2-1/2');} const last=g.history({verbose:true}).at(-1);renderBoard(g.fen(),last,null,null);show('play-game',true);text('play-opponent',s.mode==='local'?'Local game':s.level+' · approximate');let status=s.result||(g.isCheckmate()?sideName(g.turn()==='w'?'b':'w')+' wins by checkmate':g.isDraw()?'Draw':s.busy?'Computer thinking…':sideName(g.turn())+' to move'+(g.isCheck()?' · Check':''));text('play-status',status);text('sub',status);text('board-hint',s.over?'Game complete. Review or start again.':'Select a piece, then its destination.');$('play-moves').textContent=g.history().map((m,i)=>(i%2===0?Math.floor(i/2)+1+'. ':'')+m).join(' ');show('play-rematch',s.over);$('play-undo').disabled=!last||s.over;$('play-resign').disabled=s.over;updateClocks();}
+  // A human-paced reply, independent of the engine's search strength.
+  // Untimed/rapid positions deserve more consideration than bullet moves.
+  const BOT_PACE={
+    '0+0':[2400,5600], '1+0':[320,850], '3+2':[750,1850],
+    '5+0':[1000,2450], '10+0':[1900,4600], '15+10':[2500,5800], '30+0':[3200,7600]
+  };
+  function botClockBudget(s){
+    const left=clockNow(s,s.game.turn());
+    return left==null?Infinity:Math.max(0,Math.min(left*.28,left-140));
+  }
+  function botThinkDelay(s,legalCount,random=Math.random()){
+    const [min,max]=BOT_PACE[s.control]||BOT_PACE['0+0'];
+    // Use a little more time when there are many candidate moves. Even a
+    // forced move has a short pause; avoid robotic constant-speed replies.
+    const complexity=legalCount<=2?.72:legalCount<=8?.87:legalCount>=35?1.16:1;
+    return Math.round(Math.min((min+(max-min)*random)*complexity,botClockBudget(s)));
+  }
+  function botStillThinking(s,token){
+    return token===botEpoch&&s===playState&&!s.over&&s.busy&&page==='play'&&!document.hidden&&s.game.turn()!==s.side;
+  }
+  function waitForBotPace(ms){
+    if(ms<=0)return Promise.resolve(true);
+    return new Promise(resolve=>{
+      const pause={resolve,timer:null};
+      pause.timer=setTimeout(()=>{if(botPause===pause)botPause=null;resolve(true);},ms);
+      botPause=pause;
+    });
+  }
+  function stopBot(){
+    botEpoch++;
+    if(botPause){const pause=botPause;botPause=null;clearTimeout(pause.timer);pause.resolve(false);}
+    if(botEngine){botEngine.w.terminate();botEngine=null;}
+    if(playState)playState.busy=false;
+  }
+  function drawPlay(){const s=playState,g=s.game; if(g.isGameOver()&&!s.over){const winner=g.turn()==='w'?'b':'w';finishPlay(g.isCheckmate()?sideName(winner)+' wins by checkmate':'Draw',g.isCheckmate()?(winner==='w'?'1-0':'0-1'):'1/2-1/2');} const last=g.history({verbose:true}).at(-1);renderBoard(g.fen(),last,null,null);show('play-game',true);text('play-opponent',s.mode==='local'?'Local game':s.level+' · approximate');let status=s.result||(g.isCheckmate()?sideName(g.turn()==='w'?'b':'w')+' wins by checkmate':g.isDraw()?'Draw':s.busy?'Computer thinking…':sideName(g.turn())+' to move'+(g.isCheck()?' · Check':''));text('play-status',status);text('sub',status);text('board-hint',s.over?'Game complete. Review or start again.':s.busy?(s.remaining.w==null?'Waiting for the computer’s move.':'Your clock starts after the computer moves.'):'Select a piece, then its destination.');$('play-moves').textContent=g.history().map((m,i)=>(i%2===0?Math.floor(i/2)+1+'. ':'')+m).join(' ');show('play-rematch',s.over);$('play-undo').disabled=!last||s.over;$('play-resign').disabled=s.over;updateClocks();}
   function chooseBotMove(e,g,level){return new Promise((resolve,reject)=>{let timer;const done=(err,m)=>{clearTimeout(timer);e.listeners=e.listeners.filter(x=>x!==fn);err?reject(err):resolve(m);};const fn=(line,err)=>{if(err)done(Error(err));else if(line?.startsWith('bestmove '))done(null,line.split(' ')[1]);};e.listeners.push(fn);timer=setTimeout(()=>done(Error('Computer timed out')),30000);const skill=level>=3200?20:Math.max(0,Math.min(19,Math.round((level-800)/90)));e.send('setoption name Skill Level value '+skill);e.send('setoption name MultiPV value 1');e.send('position startpos'+(g.history({verbose:true}).length?' moves '+g.history({verbose:true}).map(uci).join(' '):''));e.send('go depth '+(level>=3200?15:level>=2000?11:8));});}
-  async function maybeBot(){const s=playState;if(page!=='play'||!s||document.hidden||s.over||s.busy||s.mode!=='bot'||s.game.turn()===s.side)return;const token=++botEpoch;s.busy=true;show('play-retry',false);drawPlay();try{let u;const moves=s.game.moves({verbose:true});if(s.level<=800&&Math.random()<(s.level===400?.75:.35)){await new Promise(r=>setTimeout(r,250));u=uci(moves[Math.floor(Math.random()*moves.length)]);}else{if(!botEngine){botEngine=new Engine();await botEngine.init();}if(token!==botEpoch)return;u=await chooseBotMove(botEngine,s.game,s.level);}if(token!==botEpoch||page!=='play'||s!==playState)return;if(!beginPlayMove())return;const m=moveUci(s.game,u);endPlayMove(m.color);s.busy=false;moveSound(s.game,m);drawPlay();}catch(e){if(token!==botEpoch)return;stopBot();drawPlay();text('play-status','Computer unavailable. Retry or start a new game.');show('play-retry',true);}}
+  async function maybeBot(){
+    const s=playState;
+    if(page!=='play'||!s||document.hidden||s.over||s.busy||s.mode!=='bot'||s.game.turn()===s.side)return;
+    const moves=s.game.moves({verbose:true});if(!moves.length)return;
+    const token=++botEpoch,started=performance.now(),target=botThinkDelay(s,moves.length);
+    s.busy=true;show('play-retry',false);
+    // Do not re-render the board just to change the status: let the player's
+    // piece animation finish, then keep the position still while we think.
+    text('play-status','Computer thinking…');text('sub','Computer thinking…');
+    text('board-hint',s.remaining.w==null?'Waiting for the computer’s move.':'Your clock starts after the computer moves.');
+    updateClocks();
+    try{
+      let u;
+      if(s.level<=800&&Math.random()<(s.level===400?.75:.35)){
+        u=uci(moves[Math.floor(Math.random()*moves.length)]);
+      }else{
+        if(!botEngine){botEngine=new Engine();await botEngine.init();}
+        if(!botStillThinking(s,token))return;
+        u=await chooseBotMove(botEngine,s.game,s.level);
+      }
+      if(!botStillThinking(s,token))return;
+      // Search time counts as thinking time, rather than adding a full
+      // delay afterwards. Keep the actual game clock running.
+      const wait=Math.min(Math.max(0,target-(performance.now()-started)),botClockBudget(s));
+      if(!(await waitForBotPace(wait))||!botStillThinking(s,token))return;
+      if(!beginPlayMove())return;
+      const m=moveUci(s.game,u);endPlayMove(m.color);s.busy=false;moveSound(s.game,m);drawPlay();
+    }catch(e){
+      if(!botStillThinking(s,token))return;
+      stopBot();drawPlay();text('play-status','Computer unavailable. Retry or start a new game.');text('sub','Computer unavailable');show('play-retry',true);
+    }
+  }
   listen('play-mode','change',()=>show('bot-settings',$('play-mode').value==='bot'));
   listen('play-start','click',()=>{if(playState&&!playState.over&&playState.game.history().length&&!confirm('Replace the current game?'))return;closeResult();lowAlerts.clear();stopBot();const side=$('play-side').value,control=$('play-time').value,[min,inc]=control.split('+').map(Number),ms=min?min*60000:null;playState={game:new Chess(),mode:$('play-mode').value,level:+$('bot-level').value,side:side==='random'?(Math.random()<.5?'w':'b'):side,busy:false,over:false,result:'',control,remaining:{w:ms,b:ms},increment:inc,since:0,snapshots:[]};selectedSquare=null;show('play-retry',false);setFlipped(playState.mode==='bot'&&playState.side==='b');resumeClock();persistPlay();sound('start');drawPlay();selectTools('Game');maybeBot();});
   listen('play-rematch','click',()=>{if(!playState?.over)return;const old=playState;$('play-mode').value=old.mode;$('bot-level').value=String(old.level);$('play-side').value=old.side==='w'?'b':'w';$('play-time').value=old.control;$('play-start').click();});
