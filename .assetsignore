@@ -1,4 +1,5 @@
 _worker.js
+_accounts.js
 _routes.json
 wrangler.jsonc
 wrangler.json

@@ -188,3 +188,34 @@ button,.hub-time,.hub-tool,.nav button,.site-tab{transition:background .16s ease
 .online-draw{padding:12px;display:flex;flex-direction:column;gap:10px;background:var(--field);border:1px solid var(--accent);border-radius:10px;font-size:13px}
 .online-actions{gap:8px;flex-wrap:wrap}.online-play-link{margin-top:3px}
 @media screen and (max-width:680px){.online-room-card .section-head>div{flex:1}.invite-code strong{font-size:24px;letter-spacing:1.2px}.invite-code{padding:14px 9px}.online-room-details{font-size:11px}.online-turn{font-size:13px}.hub-online-cta{padding:10px 9px}}
+
+/* Account and rating workspace */
+.account-shortcut.signed-in{color:var(--accent);border-color:var(--accent)}
+.account-shortcut svg{stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;width:19px;height:19px}
+.account-panel{max-width:900px;margin:0 auto;width:100%}
+.account-panel .card{gap:16px}
+.account-intro{display:flex;align-items:center;gap:15px;min-width:0}
+.account-intro h2{font-size:23px;letter-spacing:-.55px;margin:5px 0;overflow-wrap:anywhere}
+.account-intro .meta{margin:0;line-height:1.5}
+.account-avatar{width:60px;height:60px;flex:none;display:grid;place-items:center;border-radius:16px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 38%,var(--line));background:color-mix(in srgb,var(--accent) 11%,var(--field))}
+.account-avatar svg{width:43px;height:43px;fill:currentColor;stroke:none}
+.account-auth{max-width:620px;width:100%;align-self:center}
+.account-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--field);padding:5px;border-radius:10px;border:1px solid var(--line)}
+.account-tabs button{border:0;background:transparent}.account-tabs button.active{color:var(--accent);background:var(--panel);box-shadow:0 1px 5px #0002}
+.account-form{display:flex;flex-direction:column;gap:10px}
+.account-form label{font-weight:650;font-size:13px}
+.account-form input{height:48px;min-width:0;width:100%;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--field);color:var(--fg);font:inherit;font-size:16px}
+.account-form input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.account-key-input{display:flex;align-items:center;gap:6px}.account-key-input input{flex:1}
+.account-recovery{border-color:var(--accent)}
+#account-recovery-key{padding:14px;background:var(--field);border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere;white-space:normal;user-select:all;font-size:14px;line-height:1.6;color:var(--fg)}
+.account-profile-copy{flex:1;min-width:0}.account-profile-line{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0 0;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.account-profile-line strong{color:var(--fg)}.account-profile-line .account-online{color:#76bf91}
+.account-ratings .section-head{align-items:start}.account-ratings .section-head .meta{margin:5px 0 0}
+.account-rating-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.account-rating-tile{min-width:0;display:flex;flex-direction:column;gap:11px;padding:15px 12px;border:1px solid var(--line);background:var(--field);border-radius:12px}
+.account-rating-label{color:var(--muted);font-size:13px;font-weight:650}
+.account-rating-tile strong{font-size:34px;line-height:1;letter-spacing:-1px;font-variant-numeric:tabular-nums;color:var(--accent)}
+.account-rating-tile small{font-size:11px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.account-rating-note{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:15px;border:1px solid var(--line);border-radius:12px}.account-rating-note .meta{margin:0;line-height:1.6}
+@media(max-width:680px){.account-rating-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.account-avatar{width:48px;height:48px}.account-avatar svg{width:34px;height:34px}.account-intro{gap:10px;flex-wrap:wrap}.account-intro h2{font-size:20px}.account-rating-tile strong{font-size:31px}.account-profile .account-intro>button{padding:8px 10px}.account-panel .card{padding:14px}}

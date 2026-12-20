@@ -1,3 +1,4 @@
+import {accountAction} from './_accounts.js';
 /* Chessalytic online play — Pages advanced-mode Worker. */
 const window={};
 (()=>{var is=Object.defineProperty;var rs=(f,t,e)=>t in f?is(f,t,{enumerable:!0,configurable:!0,writable:!0,value:e}):f[t]=e;var y=(f,t,e)=>rs(f,typeof t!="symbol"?t+"":t,e);function ns(f){return f!==null?{comment:f,variations:[]}:{variations:[]}}function os(f,t,e,s,r){let n={move:f,variations:r};return t&&(n.suffix=t),e&&(n.nag=e),s!==null&&(n.comment=s),n}function as(...f){let[t,...e]=f,s=t;for(let r of e)r!==null&&(s.variations=[r,...r.variations],r.variations=[],s=r);return t}function ls(f,t){if(t.marker&&t.marker.comment){let e=t.root;for(;;){let s=e.variations[0];if(!s){e.comment=t.marker.comment;break}e=s}}return{headers:f,root:t.root,result:(t.marker&&t.marker.result)??void 0}}function fs(f,t){function e(){this.constructor=f}e.prototype=t.prototype,f.prototype=new e}function V(f,t,e,s){var r=Error.call(this,f);return Object.setPrototypeOf&&Object.setPrototypeOf(r,V.prototype),r.expected=t,r.found=e,r.location=s,r.name="SyntaxError",r}fs(V,Error);function _e(f,t,e){return e=e||" ",f.length>t?f:(t-=f.length,e+=e.repeat(t),f+e.slice(0,t))}V.prototype.format=function(f){var t="Error: "+this.message;if(this.location){var e=null,s;for(s=0;s<f.length;s++)if(f[s].source===this.location.source){e=f[s].text.split(/\r\n|\n|\r/g);break}var r=this.location.start,n=this.location.source&&typeof this.location.source.offset=="function"?this.location.source.offset(r):r,c=this.location.source+":"+n.line+":"+n.column;if(e){var h=this.location.end,u=_e("",n.line.toString().length," "),g=e[r.line-1],d=r.line===h.line?h.column:g.length+1,A=d-r.column||1;t+=`
@@ -186,6 +187,10 @@ export default {
   if(!b||typeof b!=='object'||Array.isArray(b))return error('Invalid request.');
   if(!env.CHESS_DB)return error('Online play is not configured on this deployment. The site owner needs to bind CHESS_DB.',503);
   try{
+   if(typeof b.action==='string'&&b.action.startsWith('account_')){
+    if(origin!==url.origin)return error('Same-origin request required.',403);
+    return await accountAction(env.CHESS_DB,request,b);
+   }
    await schema(env.CHESS_DB);
    if(b.action==='health')return json({ok:true,service:'Chessalytic Online',version:1});
    if(!validToken(b.token))return error('Invalid player session.',401);

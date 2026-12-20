@@ -630,6 +630,7 @@
     online:['Online play','Create a private room and invite a friend.','Online chessboard'],
     training:['Training','Practice critical moves from your games or memorize opening lines.','Training board'],
     library:['Your library','Open your saved analyses without running the engine again.',''],
+    account:['Your account','Create a profile and track your online Elo ratings.',''],
     dashboard:['Your progress','Track your reviews, practice sessions and local games.',''],
     learn:['Learn chess','Build a foundation and practice key ideas.',''],
     settings:['Settings','Make the workspace your own.','']
@@ -642,10 +643,10 @@
     document.body.classList.remove('focus-board');$('board-focus').setAttribute('aria-pressed','false');closeMore();
     page=next;document.body.dataset.page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
     all('.site-tab').forEach(b=>{const active=b.dataset.page===next;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-    $('more-toggle').classList.toggle('active',['online','dashboard','editor','library','learn','settings'].includes(next));
+    $('more-toggle').classList.toggle('active',['online','account','dashboard','editor','library','learn','settings'].includes(next));
     for(const name of Object.keys(pageInfo)){show(name+'-panel',name===next);$(name+'-panel').classList.toggle('page-enter',name===next&&pageChanged);}
     text('page-title',pageInfo[next][0]);text('page-description',pageInfo[next][1]);text('board-title',pageInfo[next][2]);
-    $('workspace').classList.toggle('library-view',['library','dashboard','learn','settings'].includes(next));
+    $('workspace').classList.toggle('library-view',['library','dashboard','learn','settings','account'].includes(next));
     all('.analysis-only').forEach(el=>el.hidden=next!=='analysis'||!session);
     show('explore-controls',next==='analysis');$('evalbar').style.visibility=next==='analysis'?'visible':'hidden';
     show('clock-top',false);show('clock-bottom',false);show('nav',next==='analysis'&&!!session);show('status',next==='analysis'&&!!session);
@@ -653,7 +654,7 @@
     if(next==='editor'){loadEditor(editorSource);text('board-hint','Tap a square to place the selected piece.');}
     if(next==='training'){if(task){setFlipped(task.kind==='opening'?task.side==='b':task.originalSide==='b');drawTask();if(task.kind==='puzzle'&&task.finished&&task.original.level!=='daily')show('board-next',true);}else{show('training-task',false);renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');text('board-hint','Select a practice mode to begin.');}updatePuzzleInfo();if(trainingMode==='opening')updateOpeningInfo();}
     if(next==='play'){if(playState){setFlipped(playState.mode==='bot'&&playState.side==='b');resumeClock();drawPlay();maybeBot();}else{renderBoard(START_FEN,null,null,null);text('sub','Choose an opponent');text('board-hint','Start a new game to play.');}}
-    if(next==='online')onlineEnter();if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
+    if(next==='online')onlineEnter();if(next==='account')accountRefresh();if(next==='library')renderLibrary();if(next==='dashboard')renderDashboard();if(next==='settings')renderSettings();if(next==='home'){updateStats();renderHomeHub();}
     if(location.hash!=='#'+next)history.replaceState(null,'','#'+next);if(pageChanged)window.scrollTo?.(0,0);
   }
   all('.site-tab').filter(b=>b.dataset.page).forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
@@ -1130,7 +1131,7 @@
     const selector=b.dataset.hubKind==='review'?'[data-open]':'[data-game]';
     const target=all(selector).find(x=>(b.dataset.hubKind==='review'?x.dataset.open:x.dataset.game)===b.dataset.hubId);if(target)target.click();
   });
-  /* Online play: server-authoritative private rooms, no accounts or messages. */
+  /* Online play: server-authoritative private rooms, separate from rated accounts. */
   const onlineKey='chessalytic.online-session.v1';
   const onlineCodeRE=/^[A-HJ-NP-Z2-9]{10}$/;
   let onlineCred=safeRead(onlineKey,null),onlineState=null,onlineGame=null,onlineBusy=false,onlineConnected=false,onlineExpired=false,onlineTimer=null,onlinePollBusy=false,onlineEpoch=0,onlineReceivedAt=0,onlinePollDelay=1600;
@@ -1148,6 +1149,55 @@
       return {...result,status:r.status};
     }catch(e){return {ok:false,status:0,error:'Connection lost. Check your internet and reconnect.'};}finally{clearTimeout(timeout);}
   }
+  /* Account identity is carried by an HttpOnly same-origin session cookie. */
+  let accountData=null,accountBusy=false,accountLoaded=false,accountMode='create',accountNewKey=null;
+  const accountCategories=[['bullet','Bullet','⚡'],['blitz','Blitz','♞'],['rapid','Rapid','◷'],['classical','Classical','♜']];
+  function accountNotice(message='',kind='info'){const el=$('account-status');text('account-status',message);el.dataset.kind=kind;show('account-status',!!message);}
+  function accountModeSet(mode){accountMode=mode;accountRender();accountNotice('');}
+  function accountRender(){
+    show('account-loading',!accountLoaded);show('account-auth',accountLoaded&&!accountData);
+    show('account-profile',accountLoaded&&!!accountData);show('account-ratings',accountLoaded&&!!accountData);show('account-recovery',!!accountNewKey);
+    show('account-create-form',accountMode==='create');show('account-login-form',accountMode==='login');
+    for(const mode of ['create','login']){const b=$('account-'+mode+'-tab');b.classList.toggle('active',accountMode===mode);b.setAttribute('aria-pressed',String(accountMode===mode));}
+    for(const id of ['account-create-submit','account-login-submit','account-create-tab','account-login-tab','account-logout','account-username','account-key-input'])$(id).disabled=accountBusy;
+    $('account-shortcut').classList.toggle('signed-in',!!accountData);
+    $('account-shortcut').title=accountData?'Account · '+accountData.username:'Your chess account';
+    if(accountNewKey)text('account-recovery-key',accountNewKey.match(/.{1,8}/g).join('-'));else text('account-recovery-key','');
+    if(!accountData)return;
+    text('account-display-name',accountData.username);text('account-since','Member since '+new Date(accountData.createdAt).toLocaleDateString(undefined,{month:'long',year:'numeric'}));
+    text('account-total-games',accountData.ratings.reduce((n,r)=>n+r.games,0));
+    const grid=$('account-rating-grid');grid.replaceChildren();
+    for(const [kind,label,icon] of accountCategories){
+      const r=accountData.ratings.find(x=>x.category===kind);if(!r)continue;
+      const card=document.createElement('div');card.className='account-rating-tile';
+      const top=document.createElement('div');top.className='account-rating-label';top.textContent=icon+'  '+label;
+      const score=document.createElement('strong');score.textContent=r.rating;
+      const details=document.createElement('small');details.textContent=r.games?r.games+' games · '+r.wins+'W '+r.draws+'D '+r.losses+'L':'Provisional · 0 rated games';
+      card.append(top,score,details);grid.append(card);
+    }
+  }
+  async function accountRequest(action,extra={}){
+    if(accountBusy)return;
+    accountBusy=true;accountNotice('');accountRender();
+    const res=await onlineAPI({action,...extra});
+    accountBusy=false;accountLoaded=true;
+    if(res.ok){accountData=res.account||null;if(res.key)accountNewKey=res.key;if(!accountData)accountNewKey=null;accountNotice('');}
+    else accountNotice(res.error||'Could not connect to your account. Try again.','error');
+    $('account-key-input').value='';
+    accountRender();
+    if(res.ok&&action==='account_create'){notify('Account created');$('account-recovery').scrollIntoView({block:'nearest',behavior:'smooth'});}
+    if(res.ok&&action==='account_login')notify('Signed in');
+    if(res.ok&&action==='account_logout')notify('Signed out');
+  }
+  function accountRefresh(){if(!accountBusy)accountRequest('account_me');}
+  listen('account-create-tab','click',()=>accountModeSet('create'));
+  listen('account-login-tab','click',()=>accountModeSet('login'));
+  listen('account-create-form','submit',e=>{e.preventDefault();accountRequest('account_create',{username:$('account-username').value.trim()});});
+  listen('account-login-form','submit',e=>{e.preventDefault();accountRequest('account_login',{key:$('account-key-input').value.trim()});});
+  listen('account-toggle-key','click',()=>{const input=$('account-key-input'),reveal=input.type==='password';input.type=reveal?'text':'password';text('account-toggle-key',reveal?'Hide':'Show');$('account-toggle-key').setAttribute('aria-label',reveal?'Hide sign-in key':'Show sign-in key');});
+  listen('account-copy-key','click',()=>{if(accountNewKey)copy(accountNewKey);});
+  listen('account-key-saved','click',()=>{accountNewKey=null;accountRender();notify('Sign-in key hidden');});
+  listen('account-logout','click',()=>{if(accountNewKey&&!confirm('Have you saved your sign-in key? It cannot be retrieved after signing out.'))return;accountRequest('account_logout');});
   function onlineClearTimer(){clearTimeout(onlineTimer);onlineTimer=null;}
   function onlineSchedule(delay){
     onlineClearTimer();if(page!=='online'||document.hidden||!onlineCred||onlineExpired||onlineState&&['ended','cancelled'].includes(onlineState.status))return;
