@@ -236,3 +236,42 @@ button,input,select,textarea{font:inherit}button{touch-action:manipulation}butto
 @media(max-width:680px){.workspace .board-column{display:flex!important}.workspace .board-card{order:0}.workspace .side-column{order:1}.board-card #board-hint{display:none}.board-card .head{min-height:32px}.page-heading .sub{display:none}.page-heading{margin-bottom:10px}.site-tabs{scrollbar-width:none}.site-tabs::-webkit-scrollbar{display:none}}
 #bot-settings{display:grid;gap:8px}.play-moves{background:var(--field);border-radius:10px;padding:12px;min-height:52px;max-height:180px;overflow:auto;line-height:1.8;font-variant-numeric:tabular-nums}.board-actions{flex-wrap:wrap}.board-actions #material{margin-left:auto}.side-column .analysis-only{width:100%}.side-column #explore-controls{margin-top:8px}.sq.task-target:after{pointer-events:none;top:4%;left:auto;right:4%;width:34%;height:34%}.workspace.library-view .board-column{display:none!important}
 @media print{.board-column{position:static}.board-card{max-width:450px}}
+
+/* Mobile app workspace: fixed-height board region and independent tools. */
+.mobile-tools{display:none}
+@media screen and (max-width:680px) and (min-height:540px){
+ body:has(.workspace.mobile-active:not([hidden])){height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+ body:has(.workspace.mobile-active:not([hidden])) .site-header{flex:none}
+ body:has(.workspace.mobile-active:not([hidden])) .wrap{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;padding:4px 10px max(6px,env(safe-area-inset-bottom));gap:0}
+ body:has(.workspace.mobile-active:not([hidden])) .page-heading,body:has(.workspace.mobile-active:not([hidden])) .foot{display:none}
+ .workspace.mobile-active:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);flex:1;min-height:0;gap:6px;align-items:stretch}
+ .workspace.mobile-active .board-column{min-height:0;display:flex!important;align-items:center}
+ .workspace.mobile-active .board-card{padding:5px 7px;gap:4px;width:100%;max-width:min(100%,calc(43dvh + 44px));border:0;background:transparent;box-shadow:none}
+ .workspace.mobile-active .board-card .head{min-height:28px}
+ .workspace.mobile-active .board-card .head button{min-height:30px;height:30px;width:30px;padding:4px}
+ .workspace.mobile-active .boardrow{max-width:100%;width:100%;margin:auto}
+ .workspace.mobile-active .nav button{min-height:32px;padding:3px}
+ .workspace.mobile-active .board-feedback{padding:5px 8px;font-size:12px}
+ .workspace.mobile-active #board-next{min-height:32px;padding:5px}
+ .workspace.mobile-active .side-column{min-height:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+ .mobile-active .mobile-tools{display:flex;flex:none;gap:3px;padding:4px;background:var(--field);border-bottom:1px solid var(--line);overflow-x:auto}
+ .mobile-tools button{flex:1;min-height:34px;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--muted);font:650 12px var(--font-body);white-space:nowrap;cursor:pointer}
+ .mobile-tools button.active{background:var(--panel);color:var(--accent)}
+ .mobile-active .page-panel{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;gap:0;padding:4px 8px 8px}
+ .mobile-active .page-panel>.mobile-inactive{display:none!important}
+ .mobile-active .page-panel>.card{border:0;border-radius:0;background:transparent;box-shadow:none;padding:7px 2px;gap:7px}
+ .mobile-active .page-panel>.card+.card{border-top:1px solid var(--line)}
+ .mobile-active .page-panel h2{font-size:14px}
+ .mobile-active .page-panel textarea{min-height:64px;height:70px;font-size:16px;padding:8px}
+ .mobile-active .page-panel .secondary,.mobile-active .page-panel .upload,.mobile-active .page-panel .analyze{min-height:34px;padding:6px 9px;font-size:12px}
+ .mobile-active .page-panel select{font-size:16px;padding:5px 8px}
+ .mobile-active .page-panel .meta{font-size:11px}
+ .mobile-active .page-panel #import-body,.mobile-active #opening-options,.mobile-active #puzzle-options{gap:7px}
+ .mobile-active .piece-row{gap:4px;margin-bottom:4px;grid-template-columns:repeat(6,minmax(0,42px));justify-content:center}
+ .mobile-active .piece-btn{border-radius:5px}
+ .mobile-active .site-tabs{gap:2px}
+ body:has(.workspace.mobile-active:not([hidden])) .header-inner{padding:5px 10px;gap:3px}
+ body:has(.workspace.mobile-active:not([hidden])) .site-tab{min-height:30px;padding:4px 8px}
+ body:has(.workspace.mobile-active:not([hidden])) .brand small{display:none}
+ body:has(.workspace.mobile-active:not([hidden])) .brand-mark{width:28px;height:28px}
+}
