@@ -275,3 +275,5 @@ button,input,select,textarea{font:inherit}button{touch-action:manipulation}butto
  body:has(.workspace.mobile-active:not([hidden])) .brand small{display:none}
  body:has(.workspace.mobile-active:not([hidden])) .brand-mark{width:28px;height:28px}
 }
+
+@media screen and (max-width:680px) and (min-height:540px){body:has(.workspace.mobile-active:not([hidden])){height:auto;overflow:visible;display:block}body:has(.workspace.mobile-active:not([hidden])) .wrap{display:block;padding-bottom:24px}.workspace.mobile-active:not([hidden]){display:flex;flex-direction:column;gap:10px}.workspace.mobile-active .board-card{max-width:100%}.mobile-active .page-panel{overflow:visible;flex:none}.workspace.mobile-active .side-column{overflow:visible}.mobile-active .mobile-tools{position:sticky;top:0;z-index:3}.mobile-active .page-panel>.card{padding:12px 6px}}

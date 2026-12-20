@@ -130,7 +130,7 @@
       </div>
       <div id="training-panel" class="page-panel" hidden>
         <section class="card"><div class="section-head"><h2>Training mode</h2></div><div class="segmented"><button class="active" id="mode-puzzle">Game puzzles</button><button id="mode-opening">Openings</button></div>
-          <div id="puzzle-options"><p class="meta">Solve built-in tactics anytime, or practice mistakes from your analyzed games.</p><div id="puzzle-info"></div><button class="analyze" id="start-puzzles">Start puzzles</button></div>
+          <div id="puzzle-options"><p class="meta">Solve built-in tactics anytime, or practice mistakes from your analyzed games.</p><label for="puzzle-level">Puzzle difficulty</label><select id="puzzle-level"><option value="easy">Beginner · 400–800</option><option value="medium">Intermediate · 800–1400</option><option value="hard">Advanced · 1400–2000+</option><option value="game">From your games</option></select><div id="puzzle-info"></div><button class="analyze" id="start-puzzles">Start puzzles</button></div>
           <div id="opening-options" hidden><label for="opening-select">Choose a repertoire line</label><select id="opening-select"></select><label for="opening-side">Practice as</label><select id="opening-side"><option value="w">White</option><option value="b">Black</option></select><button class="analyze" id="start-opening">Start opening practice</button></div>
         </section>
         <section class="card" id="training-task" hidden><div class="section-head"><h2 id="task-title">Your move</h2><span class="tag" id="task-progress"></span></div><p class="meta" id="task-instruction"></p><div id="task-feedback" role="status"></div><div class="button-row"><button class="secondary" id="hint">Hint</button><button class="secondary" id="reveal">Show answer</button><button class="secondary" id="next-task" hidden>Next puzzle</button><button class="secondary" id="restart-task">Restart</button></div></section>
@@ -145,7 +145,7 @@
 <div id="toast" class="toast" role="status" hidden></div>
 <dialog id="promotion-dialog"><form method="dialog"><h2>Promote pawn to</h2><div class="button-row"><button class="secondary" value="q">Queen</button><button class="secondary" value="r">Rook</button><button class="secondary" value="b">Bishop</button><button class="secondary" value="n">Knight</button></div><button class="text-btn" value="cancel">Cancel</button></form></dialog>
 <script src="chess-rules.js"></script>
-<script src="analysis.js"></script>
+<script src="puzzle-bank.js"></script><script src="analysis.js"></script>
 <script src="mobile-workspace.js"></script>
 </body>
 </html>
