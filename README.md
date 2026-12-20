@@ -2,16 +2,6 @@
 
 This release builds on the supplied Chess-Analysis-Site.zip. The original Stockfish 18 Lite single-threaded JS/WASM and opening database are unchanged. The original chess rules bundle and custom board piece drawings are retained.
 
-## Deploy to your existing GitHub + Cloudflare project
-
-1. Extract this ZIP.
-2. Open your existing GitHub repository's Code tab (main branch).
-3. Upload **all the extracted files together**, directly to the repository root where index.html currently lives. Do not upload only the ZIP or put index.html inside another folder. Overwrite the existing files when requested.
-4. Commit changes to main. Cloudflare should automatically deploy, using your existing configuration.
-5. Open the deployed address and refresh. Try the example game at Fast depth (8) before using Standard (14) or Deep (18).
-
-There are no npm dependencies, no build step, no server API, no account system, and no paid functionality. The JS and WASM files must be served at the same relative paths as in the ZIP. Use an HTTP(S) host; opening index.html via file:// may prevent web workers or opening data from loading.
-
 ## Included
 
 - Game/position analysis using the supplied engine, now displaying up to three principal variations per position.
