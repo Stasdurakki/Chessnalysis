@@ -519,8 +519,8 @@
   });
   els.analyze.addEventListener('click', onAnalyze);
   els['b-first'].addEventListener('click', function () { goTo(0); });
-  els['b-prev'].addEventListener('click', function () { goTo(ply - 1); });
-  els['b-next'].addEventListener('click', function () { goTo(ply + 1); });
+  els['b-prev'].addEventListener('click', function () { goTo(ply - 1); sound(); });
+  els['b-next'].addEventListener('click', function () { goTo(ply + 1); sound(); });
   els['b-last'].addEventListener('click', function () { goTo(session ? session.moves.length : 0); });
   els.ml.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('.mv') : null;
@@ -530,8 +530,8 @@
     if (!session || page !== 'analysis' || variation) return;
     var t = e.target && e.target.tagName;
     if (t === 'TEXTAREA' || t === 'SELECT' || t === 'INPUT') return;
-    if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(ply - 1); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); goTo(ply + 1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(ply - 1); sound(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); goTo(ply + 1); sound(); }
   });
   els.example.addEventListener('click', function () {
     els.input.value = '[Event "Opera Game"]\n[Site "Paris FRA"]\n[Date "1858.??.??"]\n[White "Paul Morphy"]\n[Black "Duke Karl / Count Isouard"]\n[Result "1-0"]\n\n' +
@@ -554,6 +554,13 @@
   function notify(message) { text('toast',message); show('toast',true); clearTimeout(toastTimer); toastTimer=setTimeout(()=>show('toast',false),2800); }
   function safeRead(key, fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch(e){return fallback;}}
   function safeWrite(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch(e){return false;}}
+  let soundEnabled=safeRead('chessalytic.sound',true), audioCtx=null, feedback=null;
+  function updateSound(){text('sound',soundEnabled?'♪':'♪̸');$('sound').setAttribute('aria-pressed',String(soundEnabled));$('sound').title=soundEnabled?'Mute sounds':'Enable sounds';}
+  function sound(kind='move'){if(!soundEnabled)return;try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=audioCtx||new AC();if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});const t=audioCtx.currentTime;const notes=kind==='correct'?[523,784]:kind==='wrong'?[220,165]:kind==='capture'?[160,110]:kind==='check'?[440,660]:[290];notes.forEach((f,i)=>{const o=audioCtx.createOscillator(),g=audioCtx.createGain(),start=t+i*.09;o.type=kind==='move'||kind==='capture'?'triangle':'sine';o.frequency.setValueAtTime(f,start);g.gain.setValueAtTime(.0001,start);g.gain.exponentialRampToValueAtTime(.10,start+.008);g.gain.exponentialRampToValueAtTime(.0001,start+.12);o.connect(g);g.connect(audioCtx.destination);o.start(start);o.stop(start+.13);});}catch(e){}}
+  updateSound();listen('sound','click',()=>{soundEnabled=!soundEnabled;safeWrite('chessalytic.sound',soundEnabled);updateSound();if(soundEnabled)sound();});
+  function clearBoardFeedback(){feedback=null;show('board-feedback',false);show('board-next',false);}
+  function boardFeedback(kind,message,from,to){feedback={kind,from,to};const el=$('board-feedback');el.dataset.kind=kind;text('board-feedback',message);show('board-feedback',true);decorateBoard();}
+  listen('board-next','click',()=>$('next-task').click());
   function currentFen(){return lastRender?.[0]||START_FEN;}
   function baseFen(){return session?session.fens[ply]:positionSession?positionSession.fen:draftFen;}
   function getWhiteScore(fen,E){return fen.split(' ')[1]==='w'?E.score:neg(E.score);}
@@ -595,6 +602,7 @@
     $('explore').disabled=running;$('toggle-import').disabled=running;
   }
   const pageInfo={
+    home:['Home','Your personal chess workspace.',''],
     analysis:['Game analysis','Review your games, find the turning points, and explore better moves.','Analysis board'],
     editor:['Position editor','Create a custom chess position and send it to the engine.','Position setup'],
     training:['Training','Practice critical moves from your games or memorize opening lines.','Training board'],
@@ -602,9 +610,9 @@
   };
   function switchPage(next){
     if(running&&next!==page){notify('Stop or finish the current analysis first.');return;}
-    if(!pageInfo[next])next='analysis';
+    if(!pageInfo[next])next='home';
     if(page==='analysis'&&next!==page){analysisBoard=lastRender?.[0]||START_FEN;editorSource=analysisBoard;}
-    page=next;selectedSquare=null;variation=null;
+    page=next;selectedSquare=null;variation=null;clearBoardFeedback();show('workspace',next!=='home');
     all('.site-tab').forEach(b=>{const active=b.dataset.page===next;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
     for(const name of Object.keys(pageInfo))show(name+'-panel',name===next);
     text('page-title',pageInfo[next][0]);text('page-description',pageInfo[next][1]);text('board-title',pageInfo[next][2]);
@@ -619,7 +627,8 @@
     if(location.hash!=='#'+next)history.replaceState(null,'','#'+next);
   }
   all('.site-tab').forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
-  document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();switchPage('analysis');});
+  document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();switchPage('home');});
+  all('[data-open-page]').forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.openPage)));
   window.addEventListener('hashchange',()=>switchPage(location.hash.slice(1)));
   listen('clear-input','click',()=>{els.input.value='';showMsg('');});
   listen('file','change',async e=>{const file=e.target.files[0];if(!file)return;if(file.size>2*1024*1024){showMsg('Please choose a single PGN or FEN under 2 MB.');return;}try{els.input.value=await file.text();showMsg('File loaded. Select Analyze game.',true);}catch(err){showMsg('Could not read that file.');}e.target.value='';});
@@ -705,7 +714,7 @@
     if(!els.board)return;const g=playableGame();const interactive=page==='editor'||!!g;
     els.board.classList.toggle('interactive',interactive&&!running);
     let legal=[];if(g&&selectedSquare)try{legal=g.moves({square:selectedSquare,verbose:true}).map(m=>m.to);}catch(e){}
-    all('.sq',els.board).forEach(s=>{const sq=s.dataset.square;s.classList.toggle('selected',sq===selectedSquare);s.classList.toggle('legal',legal.includes(sq));s.tabIndex=interactive&&!running?0:-1;});
+    all('.sq',els.board).forEach(s=>{const sq=s.dataset.square;s.classList.toggle('task-correct',page==='training'&&feedback?.kind==='correct'&&(sq===feedback.from||sq===feedback.to));s.classList.toggle('task-wrong',page==='training'&&feedback?.kind==='wrong'&&(sq===feedback.from||sq===feedback.to));s.classList.toggle('task-target',page==='training'&&feedback?.to===sq);s.classList.toggle('selected',sq===selectedSquare);s.classList.toggle('legal',legal.includes(sq));s.tabIndex=interactive&&!running?0:-1;});
   }
   function promoChoice(){return new Promise(resolve=>{let d=$('promotion-dialog');if(!d.showModal){resolve('q');return;}d.returnValue='cancel';d.addEventListener('close',()=>resolve('qrbn'.includes(d.returnValue)&&d.returnValue.length===1?d.returnValue:null),{once:true});d.showModal();});}
   async function boardClick(sq){
@@ -713,13 +722,13 @@
     if(page==='editor'){if(editorPiece==='erase')delete editorBoard[sq];else{if(editorPiece[1]==='k')for(const k of Object.keys(editorBoard))if(editorBoard[k]===editorPiece)delete editorBoard[k];editorBoard[sq]=editorPiece;}drawEditor();return;}
     const g=playableGame();if(!g)return;let piece=g.get(sq);
     if(selectedSquare===sq){selectedSquare=null;decorateBoard();return;}
-    if(piece?.color===g.turn()){selectedSquare=sq;decorateBoard();return;}
+    if(piece?.color===g.turn()){if(page==='training'&&feedback?.kind==='wrong')clearBoardFeedback();selectedSquare=sq;decorateBoard();return;}
     if(!selectedSquare)return;
     let possible=g.moves({square:selectedSquare,verbose:true}).filter(m=>m.to===sq);
-    if(!possible.length){notify('That move is not legal.');return;}
+    if(!possible.length){if(page==='training'){boardFeedback('wrong','Illegal move — try another square.',selectedSquare,sq);sound('wrong');}else notify('That move is not legal.');return;}
     let promotion=possible[0].promotion?await promoChoice():undefined;if(possible[0].promotion&&!promotion)return;
     let from=selectedSquare;selectedSquare=null;
-    if(page==='analysis'&&variation){try{const m=g.move({from,to:sq,promotion});if(uci(m)===variation.pv[variation.index])variation.index++;else{variation.pv=[];variation.index=0;}renderVariation();}catch(e){notify('That move is not legal.');}}
+    if(page==='analysis'&&variation){try{const m=g.move({from,to:sq,promotion});sound(g.isCheck()?'check':m.captured?'capture':'move');if(uci(m)===variation.pv[variation.index])variation.index++;else{variation.pv=[];variation.index=0;}renderVariation();}catch(e){notify('That move is not legal.');}}
     else if(page==='training')handleTaskMove(from,sq,promotion);
   }
   els.board.addEventListener('click',e=>{let s=e.target.closest('[data-square]');if(s)boardClick(s.dataset.square);});
@@ -765,20 +774,20 @@
     ['King’s Indian Defense','d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O']
   ];
   $('opening-select').innerHTML=openingLines.map((l,i)=>'<option value="'+i+'">'+esc(l[0])+'</option>').join('');
-  function setTrainingMode(mode){trainingMode=mode;task=null;selectedSquare=null;show('training-task',false);show('puzzle-options',mode==='puzzle');show('opening-options',mode==='opening');$('mode-puzzle').classList.toggle('active',mode==='puzzle');$('mode-opening').classList.toggle('active',mode==='opening');renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');updatePuzzleInfo();}
+  function setTrainingMode(mode){clearBoardFeedback();trainingMode=mode;task=null;selectedSquare=null;show('training-task',false);show('puzzle-options',mode==='puzzle');show('opening-options',mode==='opening');$('mode-puzzle').classList.toggle('active',mode==='puzzle');$('mode-opening').classList.toggle('active',mode==='opening');renderBoard(START_FEN,null,null,null);text('sub','Choose a practice mode');updatePuzzleInfo();}
   listen('mode-puzzle','click',()=>setTrainingMode('puzzle'));listen('mode-opening','click',()=>setTrainingMode('opening'));
   function updatePuzzleInfo(){const count=criticalMoves().length;text('puzzle-info',count?count+' available position'+(count===1?'':'s')+' from your latest game.':'Analyze a game with inaccuracies or mistakes first.');$('start-puzzles').disabled=!count;}
   function startPuzzles(){puzzles=criticalMoves().slice(0,20);if(!puzzles.length){notify('No practice positions available.');return;}puzzleIndex=0;solvedPuzzles=0;loadPuzzle();}
-  function loadPuzzle(){const p=puzzles[puzzleIndex],E=session.E[p.i];task={kind:'puzzle',game:new Chess(p.m.before),fen:p.m.before,expected:E.lines[0].pv[0],line:E.lines[0].pv.slice(),finished:false,assisted:false};selectedSquare=null;setFlipped(task.game.turn()==='b');show('training-task',true);show('next-task',false);text('task-title','Find the engine’s best move');text('task-progress',(puzzleIndex+1)+' / '+puzzles.length);text('task-instruction',sideName(task.game.turn())+' to move · from '+moveName(p.m));text('task-feedback','Select a piece and make your move.');drawTask();}
-  function startOpening(){const l=openingLines[+$('opening-select').value],side=$('opening-side').value;const g=new Chess(),moves=[];try{for(const san of l[1].split(' '))moves.push(uci(g.move(san)));}catch(e){notify('This opening line is unavailable.');return;}task={kind:'opening',game:new Chess(),moves,side,index:0,finished:false,name:l[0]};selectedSquare=null;setFlipped(side==='b');show('training-task',true);show('next-task',false);text('task-title',l[0]);text('task-instruction','Reproduce the selected line as '+sideName(side)+'. Other legal moves may also be good.');text('task-feedback','Find the next move in the repertoire.');advanceOpening();}
+  function loadPuzzle(){clearBoardFeedback();const p=puzzles[puzzleIndex],E=session.E[p.i];task={kind:'puzzle',game:new Chess(p.m.before),fen:p.m.before,expected:E.lines[0].pv[0],line:E.lines[0].pv.slice(),finished:false,assisted:false};selectedSquare=null;setFlipped(task.game.turn()==='b');show('training-task',true);show('next-task',false);text('task-title','Find the engine’s best move');text('task-progress',(puzzleIndex+1)+' / '+puzzles.length);text('task-instruction',sideName(task.game.turn())+' to move · from '+moveName(p.m));text('task-feedback','Select a piece and make your move.');drawTask();}
+  function startOpening(){clearBoardFeedback();const l=openingLines[+$('opening-select').value],side=$('opening-side').value;const g=new Chess(),moves=[];try{for(const san of l[1].split(' '))moves.push(uci(g.move(san)));}catch(e){notify('This opening line is unavailable.');return;}task={kind:'opening',game:new Chess(),moves,side,index:0,finished:false,name:l[0]};selectedSquare=null;setFlipped(side==='b');show('training-task',true);show('next-task',false);text('task-title',l[0]);text('task-instruction','Reproduce the selected line as '+sideName(side)+'. Other legal moves may also be good.');text('task-feedback','Find the next move in the repertoire.');advanceOpening();}
   function advanceOpening(){while(task.index<task.moves.length&&task.game.turn()!==task.side){moveUci(task.game,task.moves[task.index++]);}if(task.index===task.moves.length){task.finished=true;text('task-feedback','Opening complete! Restart to practice again.');}text('task-progress',task.index+' / '+task.moves.length);drawTask();}
   function setFlipped(value){flipped=value;els.flip.setAttribute('aria-pressed',String(value));$('evalbar').classList.toggle('inv',value);}
   function drawTask(arrow=null){const last=task.game.history({verbose:true}).at(-1);renderBoard(task.game.fen(),last,null,arrow);text('sub',task.finished?'Practice complete':sideName(task.game.turn())+' to move');text('board-hint',task.finished?'Restart or continue to the next puzzle.':'Tap a piece and then its destination square.');$('hint').disabled=task.finished;$('reveal').disabled=task.finished;decorateBoard();}
-  function handleTaskMove(from,to,promotion){if(!task||task.finished)return;const u=from+to+(promotion||''),expected=task.kind==='puzzle'?task.expected:task.moves[task.index];if(u!==expected){text('task-feedback',task.kind==='puzzle'?'Not the engine’s top move for this position. Try again.':'That is not the move in this repertoire line. Try again.');drawTask();return;}moveUci(task.game,u);if(task.kind==='puzzle'){task.finished=true;if(!task.assisted)solvedPuzzles++;text('task-feedback',task.assisted?'Correct with help. '+solvedPuzzles+' solved unaided.':'Correct! '+solvedPuzzles+' solved unaided.');show('next-task',true);text('next-task',puzzleIndex+1===puzzles.length?'Finish practice':'Next puzzle');drawTask();}else{task.index++;text('task-feedback','Correct. Find the next move.');advanceOpening();}}
+  function handleTaskMove(from,to,promotion){if(!task||task.finished)return;const u=from+to+(promotion||''),expected=task.kind==='puzzle'?task.expected:task.moves[task.index];if(u!==expected){text('task-feedback',task.kind==='puzzle'?'Not the engine’s top move for this position. Try again.':'That is not the move in this repertoire line. Try again.');drawTask();boardFeedback('wrong','✕ Not quite — try again.',from,to);sound('wrong');return;}moveUci(task.game,u);sound('correct');if(task.kind==='puzzle'){task.finished=true;if(!task.assisted)solvedPuzzles++;text('task-feedback',task.assisted?'Correct with help. '+solvedPuzzles+' solved unaided.':'Correct! '+solvedPuzzles+' solved unaided.');show('next-task',true);text('next-task',puzzleIndex+1===puzzles.length?'Finish practice':'Next puzzle');drawTask();boardFeedback('correct','✓ Correct! Best move found.',from,to);show('board-next',true);text('board-next',puzzleIndex+1===puzzles.length?'Finish practice →':'Next puzzle →');}else{task.index++;text('task-feedback','Correct. Find the next move.');advanceOpening();boardFeedback('correct',task.finished?'✓ Opening complete!':'✓ Correct! Keep going.',from,to);}}
   listen('start-puzzles','click',startPuzzles);listen('start-opening','click',startOpening);
   listen('hint','click',()=>{if(!task||task.finished)return;const u=task.kind==='puzzle'?task.expected:task.moves[task.index];task.assisted=true;selectedSquare=u.slice(0,2);text('task-feedback','Hint: move the piece on '+selectedSquare+'.');decorateBoard();});
   listen('reveal','click',()=>{if(!task||task.finished)return;const u=task.kind==='puzzle'?task.expected:task.moves[task.index];task.assisted=true;text('task-feedback','Recommended move: '+uciSan(task.game.fen(),u)+'. Play it to continue.');drawTask(u);});
-  listen('next-task','click',()=>{if(++puzzleIndex<puzzles.length)loadPuzzle();else{text('task-title','Practice complete');text('task-progress',puzzles.length+' / '+puzzles.length);text('task-feedback',solvedPuzzles+' of '+puzzles.length+' solved without hints or answers.');show('next-task',false);puzzleIndex=puzzles.length-1;}});
+  listen('next-task','click',()=>{if(++puzzleIndex<puzzles.length)loadPuzzle();else{clearBoardFeedback();boardFeedback('correct','✓ Practice complete!');text('task-title','Practice complete');text('task-progress',puzzles.length+' / '+puzzles.length);text('task-feedback',solvedPuzzles+' of '+puzzles.length+' solved without hints or answers.');show('next-task',false);puzzleIndex=puzzles.length-1;}});
   listen('restart-task','click',()=>{if(trainingMode==='opening')startOpening();else startPuzzles();});
   listen('practice-game','click',()=>{switchPage('training');setTrainingMode('puzzle');startPuzzles();});
   /* ---------- saved reviews / exports ---------- */
@@ -793,6 +802,6 @@
   buildPalette();
   renderBoard(START_FEN,null,null,null);setBar(50);text('eval-text','–');updateBoardControls();
   const initialHash=location.hash.slice(1);
-  if(initialHash.startsWith('analysis?fen=')){try{const fen=decodeURIComponent(initialHash.slice(13));assertPosition(fen);switchPage('analysis');els.input.value=fen;draftFen=fen;renderBoard(fen,null,null,null);text('sub','Shared position');showMsg('Shared position loaded. Select Analyze game.',true);}catch(e){switchPage('analysis');showMsg('Shared position is invalid.');}}else switchPage(initialHash||'analysis');
+  if(initialHash.startsWith('analysis?fen=')){try{const fen=decodeURIComponent(initialHash.slice(13));assertPosition(fen);switchPage('analysis');els.input.value=fen;draftFen=fen;renderBoard(fen,null,null,null);text('sub','Shared position');showMsg('Shared position loaded. Select Analyze game.',true);}catch(e){switchPage('analysis');showMsg('Shared position is invalid.');}}else switchPage(initialHash||'home');
 
 })();
